@@ -10,6 +10,8 @@ import io.ksmt.runner.generated.models.EqualityCheckParams
 import io.ksmt.runner.generated.models.TestAssertParams
 import io.ksmt.runner.generated.models.TestInternalizeAndConvertParams
 import io.ksmt.runner.generated.models.TestProtocolModel
+import io.ksmt.runner.generated.models.TestParseBenchmarkParams
+import io.ksmt.runner.generated.models.TestCreateSolverParams
 import io.ksmt.solver.KSolverStatus
 import io.ksmt.solver.KSolverUnsupportedFeatureException
 import io.ksmt.sort.KBoolSort
@@ -35,9 +37,25 @@ class TestRunner(
         worker.protocolModel.parseFile.startSuspending(worker.lifetime, path.toFile().absolutePath)
     }
 
+    suspend fun parseBenchmark(query: BenchmarkQuery, source: BenchmarkSource, commandLine: String): List<Long> =
+        withTimeoutAndExceptionHandling {
+            val params = TestParseBenchmarkParams(query.script, source.name, commandLine)
+            worker.protocolModel.parseBenchmark.startSuspending(worker.lifetime, params)
+        }
+
     suspend fun convertAssertions(nativeAssertions: List<Long>): List<KExpr<KBoolSort>> =
         withTimeoutAndExceptionHandling {
             val result = worker.protocolModel.convertAssertions.startSuspending(worker.lifetime, nativeAssertions)
+            result.expressions.map {
+                @Suppress("UNCHECKED_CAST")
+                it as KExpr<KBoolSort>
+            }
+        }
+
+    suspend fun internalizeAndConvertZ3(assertions: List<KExpr<KBoolSort>>): List<KExpr<KBoolSort>> =
+        withTimeoutAndExceptionHandling {
+            val params = TestInternalizeAndConvertParams(assertions)
+            val result = worker.protocolModel.internalizeAndConvertZ3.startSuspending(worker.lifetime, params)
             result.expressions.map {
                 @Suppress("UNCHECKED_CAST")
                 it as KExpr<KBoolSort>
@@ -74,9 +92,11 @@ class TestRunner(
             }
         }
 
-    suspend fun createSolver(timeout: Duration): Int = withTimeoutAndExceptionHandling {
+    suspend fun createSolver(timeout: Duration, forEquality: Boolean = false): Int = withTimeoutAndExceptionHandling {
         val timeoutValue = timeout.toInt(DurationUnit.MILLISECONDS)
-        worker.protocolModel.createSolver.startSuspending(worker.lifetime, timeoutValue)
+        worker.protocolModel.createSolver.startSuspending(
+            worker.lifetime, TestCreateSolverParams(timeoutValue, forEquality)
+        )
     }
 
     suspend fun assert(solver: Int, expr: Long) = withTimeoutAndExceptionHandling {
