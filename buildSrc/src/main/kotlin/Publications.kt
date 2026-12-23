@@ -1,13 +1,15 @@
-import gradle.kotlin.dsl.accessors._a772fae24f61b6fdfe5e797ccdf7ddf5.publishing
-import gradle.kotlin.dsl.accessors._a772fae24f61b6fdfe5e797ccdf7ddf5.signing
 import groovy.util.Node
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Dependency
 import org.gradle.api.artifacts.DependencySet
 import org.gradle.api.artifacts.ProjectDependency
+import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.tasks.SourceSet
 import org.gradle.api.tasks.bundling.Jar
+import org.gradle.kotlin.dsl.configure
+import org.gradle.kotlin.dsl.the
+import org.gradle.plugins.signing.SigningExtension
 import org.gradle.kotlin.dsl.get
 import org.gradle.kotlin.dsl.register
 
@@ -58,7 +60,7 @@ fun MavenPublication.generateMavenMetadata(project: Project) {
 }
 
 fun MavenPublication.signKsmtPublication(project: Project) = with(project) {
-    signing {
+    configure<SigningExtension> {
         val gpgKey = project.stringProperty("mavenSignGpgKey")?.removeSurrounding("\"")
         val gpgPassword = project.stringProperty("mavenSignGpgPassword")
 
@@ -118,7 +120,7 @@ fun MavenPublication.addMavenDependencies(
 
 private fun addDependencyPublications(node: Node, dependency: Dependency, dependencyFilter: (MavenPublication) -> Boolean) {
     val project = (dependency as? ProjectDependency)?.dependencyProject ?: return
-    project.publishing.publications.filterIsInstance<MavenPublication>().filter(dependencyFilter).forEach {
+    project.the<PublishingExtension>().publications.filterIsInstance<MavenPublication>().filter(dependencyFilter).forEach {
         val dependencyNode = node.appendNode("dependency")
         addMavenPublicationDependency(dependencyNode, it)
     }

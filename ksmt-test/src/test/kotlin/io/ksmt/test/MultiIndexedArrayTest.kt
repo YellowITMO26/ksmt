@@ -1,44 +1,31 @@
 package io.ksmt.test
 
-import com.microsoft.z3.Context
-import io.ksmt.solver.cvc5.KCvc5TermManager
-import io.github.cvc5.Solver
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import io.ksmt.KContext
 import io.ksmt.KContext.SimplificationMode.NO_SIMPLIFY
 import io.ksmt.expr.KExpr
-import io.ksmt.expr.rewrite.KExprUninterpretedDeclCollector
 import io.ksmt.solver.KSolver
-import io.ksmt.solver.KSolverStatus
-import io.ksmt.solver.KSolverUnsupportedFeatureException
-import io.ksmt.solver.bitwuzla.KBitwuzlaContext
-import io.ksmt.solver.bitwuzla.KBitwuzlaExprConverter
-import io.ksmt.solver.bitwuzla.KBitwuzlaExprInternalizer
+import io.ksmt.solver.KSolverConfiguration
 import io.ksmt.solver.bitwuzla.KBitwuzlaSolver
-import io.ksmt.solver.cvc5.KCvc5Context
-import io.ksmt.solver.cvc5.KCvc5ExprConverter
-import io.ksmt.solver.cvc5.KCvc5ExprInternalizer
 import io.ksmt.solver.cvc5.KCvc5Solver
 import io.ksmt.solver.runner.KSolverRunnerManager
-import io.ksmt.solver.yices.KYicesContext
-import io.ksmt.solver.yices.KYicesExprConverter
-import io.ksmt.solver.yices.KYicesExprInternalizer
 import io.ksmt.solver.yices.KYicesSolver
-import io.ksmt.solver.z3.KZ3Context
-import io.ksmt.solver.z3.KZ3ExprConverter
-import io.ksmt.solver.z3.KZ3ExprInternalizer
 import io.ksmt.solver.z3.KZ3Solver
 import io.ksmt.sort.KArray2Sort
 import io.ksmt.sort.KArray3Sort
 import io.ksmt.sort.KArraySort
 import io.ksmt.sort.KArraySortBase
+import io.ksmt.sort.KBoolSort
 import io.ksmt.sort.KBv8Sort
 import io.ksmt.sort.KBvSort
 import io.ksmt.sort.KSort
+import io.ksmt.test.crosssolver.EquivalenceEncoding
+import io.ksmt.test.crosssolver.OracleEquivalenceChecker
+import io.ksmt.test.crosssolver.RoundTripSolver
 import io.ksmt.utils.uncheckedCast
+import kotlin.reflect.KClass
 import kotlin.test.Test
-import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -50,132 +37,99 @@ import kotlin.time.Duration.Companion.seconds
 class MultiIndexedArrayTest {
 
     @Test
-    fun testMultiIndexedArraysZ3WithZ3Oracle(): Unit = with(KContext(simplificationMode = NO_SIMPLIFY)) {
-        oracleManager.createSolver(this, KZ3Solver::class).use { oracleSolver ->
-            mkZ3Context(this).use { z3NativeCtx ->
-                runMultiIndexedArraySamples(oracleSolver) { expr ->
-                    internalizeAndConvertZ3(z3NativeCtx, expr)
-                }
-            }
-        }
-    }
+    fun testMultiIndexedArraysZ3WithZ3Oracle() =
+        runMultiIndexedArraySamples(RoundTripSolver.Z3, KZ3Solver::class)
 
     @Test
-    fun testMultiIndexedArraysBitwuzlaWithZ3Oracle(): Unit = with(KContext(simplificationMode = NO_SIMPLIFY)) {
-        oracleManager.createSolver(this, KZ3Solver::class).use { oracleSolver ->
-            KBitwuzlaContext(this).use { bitwuzlaNativeCtx ->
-                runMultiIndexedArraySamples(oracleSolver) { expr ->
-                    internalizeAndConvertBitwuzla(bitwuzlaNativeCtx, expr)
-                }
-            }
-        }
-    }
+    fun testMultiIndexedArraysBitwuzlaWithZ3Oracle() =
+        runMultiIndexedArraySamples(RoundTripSolver.BITWUZLA, KZ3Solver::class)
 
     @Test
-    fun testMultiIndexedArraysZ3WithBitwuzlaOracle(): Unit = with(KContext(simplificationMode = NO_SIMPLIFY)) {
-        oracleManager.createSolver(this, KBitwuzlaSolver::class).use { oracleSolver ->
-            mkZ3Context(this).use { z3NativeCtx ->
-                runMultiIndexedArraySamples(oracleSolver) { expr ->
-                    internalizeAndConvertZ3(z3NativeCtx, expr)
-                }
-            }
-        }
-    }
+    fun testMultiIndexedArraysZ3WithBitwuzlaOracle() =
+        runMultiIndexedArraySamples(RoundTripSolver.Z3, KBitwuzlaSolver::class)
 
     @Test
-    fun testMultiIndexedArraysBitwuzlaWithBitwuzlaOracle(): Unit = with(KContext(simplificationMode = NO_SIMPLIFY)) {
-        oracleManager.createSolver(this, KBitwuzlaSolver::class).use { oracleSolver ->
-            KBitwuzlaContext(this).use { bitwuzlaNativeCtx ->
-                runMultiIndexedArraySamples(oracleSolver) { expr ->
-                    internalizeAndConvertBitwuzla(bitwuzlaNativeCtx, expr)
-                }
-            }
-        }
-    }
+    fun testMultiIndexedArraysBitwuzlaWithBitwuzlaOracle() =
+        runMultiIndexedArraySamples(RoundTripSolver.BITWUZLA, KBitwuzlaSolver::class)
 
     @Test
-    fun testMultiIndexedArraysYicesWithZ3Oracle(): Unit = with(KContext(simplificationMode = NO_SIMPLIFY)) {
-        oracleManager.createSolver(this, KZ3Solver::class).use { oracleSolver ->
-            KYicesContext().use { yicesNativeCtx ->
-                runMultiIndexedArraySamples(oracleSolver) { expr ->
-                    internalizeAndConvertYices(yicesNativeCtx, expr)
-                }
-            }
-        }
-    }
+    fun testMultiIndexedArraysYicesWithZ3Oracle() =
+        runMultiIndexedArraySamples(RoundTripSolver.YICES, KZ3Solver::class)
 
     @Test
-    fun testMultiIndexedArraysZ3WithYicesOracle(): Unit = with(KContext(simplificationMode = NO_SIMPLIFY)) {
-        oracleManager.createSolver(this, KYicesSolver::class).use { oracleSolver ->
-            mkZ3Context(this).use { z3NativeCtx ->
-                runMultiIndexedArraySamples(oracleSolver) { expr ->
-                    internalizeAndConvertZ3(z3NativeCtx, expr)
-                }
-            }
-        }
-    }
+    fun testMultiIndexedArraysZ3WithYicesOracle() =
+        runMultiIndexedArraySamples(RoundTripSolver.Z3, KYicesSolver::class)
 
     @Test
-    fun testMultiIndexedArraysYicesWithYicesOracle(): Unit = with(KContext(simplificationMode = NO_SIMPLIFY)) {
-        oracleManager.createSolver(this, KYicesSolver::class).use { oracleSolver ->
-            KYicesContext().use { yicesNativeCtx ->
-                runMultiIndexedArraySamples(oracleSolver) { expr ->
-                    internalizeAndConvertYices(yicesNativeCtx, expr)
-                }
-            }
-        }
-    }
+    fun testMultiIndexedArraysYicesWithYicesOracle() =
+        runMultiIndexedArraySamples(RoundTripSolver.YICES, KYicesSolver::class)
 
     @Test
-    fun testMultiIndexedArraysZ3WithCvc5Oracle(): Unit = with(KContext(simplificationMode = NO_SIMPLIFY)) {
-        oracleManager.createSolver(this, KCvc5Solver::class).use { oracleSolver ->
-
+    fun testMultiIndexedArraysZ3WithCvc5Oracle() =
+        runMultiIndexedArraySamples(RoundTripSolver.Z3, KCvc5Solver::class) {
             // Enable HO to test array lambda equalities
-            oracleSolver.configure { setCvc5Logic("HO_QF_ALL") }
-
-            mkZ3Context(this).use { z3NativeCtx ->
-                runMultiIndexedArraySamples(oracleSolver) { expr ->
-                    internalizeAndConvertZ3(z3NativeCtx, expr)
-                }
-            }
+            setCvc5Logic("HO_QF_ALL")
         }
-    }
 
     @Test
-    fun testMultiIndexedArraysCvc5WithZ3Oracle(): Unit = with(KContext(simplificationMode = NO_SIMPLIFY)) {
-        oracleManager.createSolver(this, KZ3Solver::class).use { oracleSolver ->
-            mkCvc5Context(this).use { cvc5NativeCtx ->
-                runMultiIndexedArraySamples(oracleSolver) { expr ->
-                    internalizeAndConvertCvc5(cvc5NativeCtx, expr)
+    fun testMultiIndexedArraysCvc5WithZ3Oracle() =
+        runMultiIndexedArraySamples(RoundTripSolver.CVC5, KZ3Solver::class)
+
+    private fun <C : KSolverConfiguration> runMultiIndexedArraySamples(
+        solver: RoundTripSolver,
+        oracleSolver: KClass<out KSolver<C>>,
+        configureOracle: C.() -> Unit = {}
+    ): Unit = with(KContext(simplificationMode = NO_SIMPLIFY)) {
+        oracleManager.createSolver(this, oracleSolver).use { oracle ->
+            oracle.configure(configureOracle)
+
+            solver.open(this).use { roundTrip ->
+                val checker = OracleEquivalenceChecker(this, oracle, CHECK_TIMEOUT, ArrayPointwiseEncoding)
+
+                val sorts = listOf(
+                    mkArraySort(bv8Sort, bv8Sort),
+                    mkArraySort(bv32Sort, bv16Sort, bv8Sort),
+                    mkArraySort(bv32Sort, bv16Sort, bv8Sort, bv8Sort),
+                    mkArrayNSort(listOf(bv32Sort, bv16Sort, bv8Sort, bv32Sort, bv8Sort), bv8Sort)
+                )
+
+                for (sort in sorts) {
+                    checker.runSamples(mkArrayExpressions(sort)) { roundTrip.roundTrip(it) }
                 }
+
+                checker.stats.assertNoFailures()
             }
         }
     }
 
-    private inline fun KContext.runMultiIndexedArraySamples(
-        oracle: KSolver<*>,
-        process: (KExpr<KSort>) -> KExpr<KSort>
-    ) {
-        val stats = TestStats()
-        val sorts = listOf(
-            mkArraySort(bv8Sort, bv8Sort),
-            mkArraySort(bv32Sort, bv16Sort, bv8Sort),
-            mkArraySort(bv32Sort, bv16Sort, bv8Sort, bv8Sort),
-            mkArrayNSort(listOf(bv32Sort, bv16Sort, bv8Sort, bv32Sort, bv8Sort), bv8Sort)
-        )
+    /**
+     * Compare arrays pointwise (on a fresh index) since array equality
+     * is too hard for some oracles (e.g. lambdas).
+     * */
+    private object ArrayPointwiseEncoding : EquivalenceEncoding {
+        // (exists (i) (= (select expected i) (select actual i))
+        override fun <T : KSort> KContext.mayBeEqual(expected: KExpr<T>, actual: KExpr<T>): KExpr<KBoolSort> =
+            compareAtFreshIndex(expected, actual) { l, r -> l eq r }
 
-        for (sort in sorts) {
-            val expressions = mkArrayExpressions(sort)
-            for (expr in expressions) {
-                stats.start()
-                stats.withErrorHandling {
-                    val processed = process(expr)
-                    assertEquals(stats, oracle, expr, processed)
-                }
-            }
+        // (exists (i) (/= (select expected i) (select actual i))
+        override fun <T : KSort> KContext.differ(expected: KExpr<T>, actual: KExpr<T>): KExpr<KBoolSort> =
+            compareAtFreshIndex(expected, actual) { l, r -> l neq r }
+
+        private inline fun <T : KSort> KContext.compareAtFreshIndex(
+            expected: KExpr<T>,
+            actual: KExpr<T>,
+            compare: (KExpr<KSort>, KExpr<KSort>) -> KExpr<KBoolSort>
+        ): KExpr<KBoolSort> {
+            val sort = expected.sort
+            if (sort !is KArraySortBase<*>) return compare(expected.uncheckedCast(), actual.uncheckedCast())
+
+            val indices = sort.domainSorts.mapIndexed { i, srt -> mkFreshConst("i_${i}", srt) }
+            val expectedValue = mkSelect(expected.asBv8Array()) { indices }
+            val actualValue = mkSelect(actual.asBv8Array()) { indices }
+            return compare(expectedValue.uncheckedCast(), actualValue.uncheckedCast())
         }
 
-        stats.result()
+        private fun KExpr<*>.asBv8Array(): KExpr<KArraySortBase<KBv8Sort>> = uncheckedCast()
     }
 
     private fun <A : KArraySortBase<KBv8Sort>> KContext.mkArrayExpressions(sort: A): List<KExpr<KSort>> {
@@ -287,291 +241,6 @@ class MultiIndexedArrayTest {
         }.uncheckedCast()
     }
 
-    private fun <A : KArraySortBase<KBv8Sort>> KContext.mkSelect(
-        array: KExpr<A>,
-        mkIndices: KContext.(A) -> List<KExpr<KSort>> = { sort ->
-            sort.domainSorts.map { mkFreshConst("i", it) }
-        }
-    ): KExpr<KBv8Sort> {
-        val indices = mkIndices(array.sort)
-        return when (indices.size) {
-            KArraySort.DOMAIN_SIZE -> mkArraySelect(array.uncheckedCast(), indices.single())
-            KArray2Sort.DOMAIN_SIZE -> mkArraySelect(array.uncheckedCast(), indices.first(), indices.last())
-            KArray3Sort.DOMAIN_SIZE -> {
-                val (i0, i1, i2) = indices
-                mkArraySelect(array.uncheckedCast(), i0, i1, i2)
-            }
-
-            else -> mkArrayNSelect(array.uncheckedCast(), indices)
-        }
-    }
-
-    private fun <T : KSort> KContext.internalizeAndConvertBitwuzla(
-        nativeCtx: KBitwuzlaContext, expr: KExpr<T>
-    ): KExpr<T> {
-        val internalized = with(KBitwuzlaExprInternalizer(nativeCtx)) {
-            expr.internalizeExpr()
-        }
-
-        val converted = with(KBitwuzlaExprConverter(this, nativeCtx)) {
-            internalized.convertExpr(expr.sort)
-        }
-
-        return converted
-    }
-
-    private fun <T : KSort> KContext.internalizeAndConvertYices(
-        nativeCtx: KYicesContext, expr: KExpr<T>
-    ): KExpr<T> {
-        val internalized = with(KYicesExprInternalizer(nativeCtx)) {
-            expr.internalizeExpr()
-        }
-
-        val converted = with(KYicesExprConverter(this, nativeCtx)) {
-            internalized.convert(expr.sort)
-        }
-
-        return converted
-    }
-
-    private fun <T : KSort> KContext.internalizeAndConvertZ3(nativeCtx: Context, expr: KExpr<T>): KExpr<T> {
-        val z3InternCtx = KZ3Context(this, nativeCtx)
-        val z3ConvertCtx = KZ3Context(this, nativeCtx)
-
-        val internalized = with(KZ3ExprInternalizer(this, z3InternCtx)) {
-            expr.internalizeExpr()
-        }
-
-        // Copy declarations since we have fresh decls
-        val declarations = KExprUninterpretedDeclCollector.collectUninterpretedDeclarations(expr)
-        declarations.forEach {
-            val nativeDecl = z3InternCtx.findInternalizedDecl(it)
-            z3ConvertCtx.saveConvertedDecl(nativeDecl, it)
-        }
-
-        val converted = with(KZ3ExprConverter(this, z3ConvertCtx)) {
-            internalized.convertExpr<T>()
-        }
-
-        return converted
-    }
-
-    private fun <T : KSort> KContext.internalizeAndConvertCvc5(nativeCtx: KCvc5TermManager, expr: KExpr<T>): KExpr<T> {
-        val internalizationCtx = KCvc5Context(nativeCtx, this)
-        val conversionCtx = KCvc5Context(nativeCtx, this)
-
-        val solver = nativeCtx.builder { Solver(this) }
-        val internalizer = KCvc5ExprInternalizer(internalizationCtx, solver)
-        val converter = KCvc5ExprConverter(this, conversionCtx, solver)
-
-        val internalized = with(internalizer) {
-            expr.internalizeExpr()
-        }
-
-        // Copy declarations since we have fresh decls
-        val declarations = KExprUninterpretedDeclCollector.collectUninterpretedDeclarations(expr)
-        declarations.forEach { decl ->
-            internalizationCtx.findInternalizedDecl(decl)?.also {
-                conversionCtx.saveConvertedDecl(it, decl)
-            }
-        }
-
-        val converted = with(converter) {
-            internalized.convertExpr<T>()
-        }
-
-        return converted
-    }
-
-    private fun <T : KSort> KContext.assertEquals(
-        stats: TestStats,
-        oracle: KSolver<*>,
-        expected: KExpr<T>,
-        actual: KExpr<T>
-    ) {
-        if (expected == actual) {
-            stats.passedFast()
-            return
-        }
-
-        val satIsPossiblePassed = oracle.scoped {
-            assertPossibleToBeEqual(oracle, expected, actual)
-            oracle.checkSatAndReport(stats, expected, actual, KSolverStatus.SAT, "SAT is possible")
-        }
-
-        val expressionEqualityPassed = oracle.scoped {
-            assertNotEqual(oracle, expected, actual)
-
-            oracle.checkSatAndReport(
-                stats, expected, actual, KSolverStatus.UNSAT, "Expressions equal"
-            ) {
-                val model = oracle.model()
-                val actualValue = model.eval(actual, isComplete = false)
-                val expectedValue = model.eval(expected, isComplete = false)
-
-                if (expectedValue == actualValue) {
-                    stats.ignore(expected, actual, "Expressions equal: check incorrect")
-                    return
-                }
-            }
-        }
-
-        if (satIsPossiblePassed && expressionEqualityPassed) {
-            stats.passed()
-        }
-    }
-
-    private fun <T : KSort> KContext.assertNotEqual(
-        oracle: KSolver<*>,
-        expected: KExpr<T>,
-        actual: KExpr<T>
-    ) {
-        val sort = expected.sort
-        if (sort !is KArraySortBase<*>) {
-            oracle.assert(expected neq actual)
-            return
-        }
-
-        val expectedArray: KExpr<KArraySortBase<KBv8Sort>> = expected.uncheckedCast()
-        val actualArray: KExpr<KArraySortBase<KBv8Sort>> = actual.uncheckedCast()
-
-        // (exists (i) (/= (select expected i) (select actual i))
-        val indices = sort.domainSorts.mapIndexed { i, srt -> mkFreshConst("i_${i}", srt) }
-        oracle.assert(mkSelect(expectedArray) { indices } neq mkSelect(actualArray) { indices })
-    }
-
-    private fun <T : KSort> KContext.assertPossibleToBeEqual(
-        oracle: KSolver<*>,
-        expected: KExpr<T>,
-        actual: KExpr<T>
-    ) {
-        val sort = expected.sort
-        if (sort !is KArraySortBase<*>) {
-            oracle.assert(expected eq actual)
-            return
-        }
-
-        val expectedArray: KExpr<KArraySortBase<KBv8Sort>> = expected.uncheckedCast()
-        val actualArray: KExpr<KArraySortBase<KBv8Sort>> = actual.uncheckedCast()
-
-        // (exists (i) (= (select expected i) (select actual i))
-        val indices = sort.domainSorts.mapIndexed { i, srt -> mkFreshConst("i_${i}", srt) }
-        oracle.assert(mkSelect(expectedArray) { indices } eq mkSelect(actualArray) { indices })
-    }
-
-    private inline fun KSolver<*>.checkSatAndReport(
-        stats: TestStats,
-        expected: KExpr<*>,
-        actual: KExpr<*>,
-        expectedStatus: KSolverStatus,
-        prefix: String,
-        onFailure: () -> Unit = {}
-    ): Boolean = when (check(CHECK_TIMEOUT)) {
-        expectedStatus -> true
-        KSolverStatus.UNKNOWN -> {
-            val message = "$prefix: ${reasonOfUnknown()}"
-            stats.ignore(expected, actual, message)
-            false
-        }
-
-        else -> {
-            onFailure()
-            stats.fail(expected, actual, prefix)
-            false
-        }
-    }
-
-    private inline fun <T> KSolver<*>.scoped(block: () -> T): T {
-        push()
-        try {
-            return block()
-        } finally {
-            pop()
-        }
-    }
-
-    private fun mkZ3Context(ctx: KContext): Context {
-        KZ3Solver(ctx).close()
-        return Context()
-    }
-
-    private fun mkCvc5Context(ctx: KContext): KCvc5TermManager {
-        KCvc5Solver(ctx).close()
-        return KCvc5TermManager()
-    }
-
-    private inline fun TestStats.withErrorHandling(body: () -> Unit) = try {
-        body()
-    } catch (ex: KSolverUnsupportedFeatureException) {
-        ignore(ex)
-    } catch (ex: Throwable) {
-        fail(ex)
-    }
-
-    private data class TestCase(
-        val id: Int,
-        val message: String,
-        val expected: KExpr<*>?,
-        val actual: KExpr<*>?
-    )
-
-    private class TestStats(
-        private var total: Int = 0,
-        private var passed: Int = 0,
-        private var passedFast: Int = 0,
-        val ignored: MutableList<TestCase> = mutableListOf(),
-        val failed: MutableList<TestCase> = mutableListOf()
-    ) {
-        var testId = 0
-            private set
-
-        fun start() {
-            testId = total++
-        }
-
-        fun passed() {
-            passed++
-        }
-
-        fun passedFast() {
-            passedFast++
-            passed()
-        }
-
-        fun ignore(expected: KExpr<*>, actual: KExpr<*>, message: String) {
-            System.err.println("IGNORED ${testId}: $message")
-            ignored += TestCase(testId, message, expected, actual)
-        }
-
-        fun fail(expected: KExpr<*>, actual: KExpr<*>, message: String) {
-            System.err.println("FAILED ${testId}: $message")
-            failed += TestCase(testId, message, expected, actual)
-        }
-
-        fun fail(ex: Throwable) {
-            System.err.println("FAILED ${testId}: $ex")
-            failed += TestCase(testId, message = "$ex", expected = null, actual = null)
-        }
-
-        fun ignore(ex: Throwable) {
-            System.err.println("IGNORED ${testId}: $ex")
-            ignored += TestCase(testId, message = "$ex", expected = null, actual = null)
-        }
-
-        fun result() {
-            val stats = listOf(
-                "total=${total}",
-                "failed=${failed.size}",
-                "ignored=${ignored.size}",
-                "passed=${passed}",
-                "passedFast=${passedFast}"
-            )
-            System.err.println("STATS: $stats")
-
-            assertTrue(failed.isEmpty(), "Some tests failed")
-        }
-    }
-
     companion object {
         private val CHECK_TIMEOUT = 10.seconds
 
@@ -585,5 +254,24 @@ class MultiIndexedArrayTest {
         fun cleanup() {
             oracleManager.close()
         }
+    }
+}
+
+private fun <A : KArraySortBase<KBv8Sort>> KContext.mkSelect(
+    array: KExpr<A>,
+    mkIndices: KContext.(A) -> List<KExpr<KSort>> = { sort ->
+        sort.domainSorts.map { mkFreshConst("i", it) }
+    }
+): KExpr<KBv8Sort> {
+    val indices = mkIndices(array.sort)
+    return when (indices.size) {
+        KArraySort.DOMAIN_SIZE -> mkArraySelect(array.uncheckedCast(), indices.single())
+        KArray2Sort.DOMAIN_SIZE -> mkArraySelect(array.uncheckedCast(), indices.first(), indices.last())
+        KArray3Sort.DOMAIN_SIZE -> {
+            val (i0, i1, i2) = indices
+            mkArraySelect(array.uncheckedCast(), i0, i1, i2)
+        }
+
+        else -> mkArrayNSelect(array.uncheckedCast(), indices)
     }
 }

@@ -69,8 +69,9 @@ class ExpressionPrinterWithLetBindings {
             val expr = printer.expr
             when {
                 expr !in hasMultipleOccurrences -> continue
-                // Don't produce bindings for constants
-                expr is KApp<*, *> && expr.args.isEmpty() -> continue
+                // Don't produce bindings for constants. An application without arguments may still print other
+                // expressions (e.g. a sequence value prints its elements): it is not a constant and must be bound
+                expr is KApp<*, *> && !printer.hasDependency && expr.args.isEmpty() -> continue
                 else -> {
                     val bindingIdx = letBindings.size + 1
                     val bindingName = "e!$bindingIdx"

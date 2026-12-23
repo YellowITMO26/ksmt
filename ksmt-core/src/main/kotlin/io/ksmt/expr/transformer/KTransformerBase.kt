@@ -133,6 +133,20 @@ import io.ksmt.expr.KPowerArithExpr
 import io.ksmt.expr.KRealNumExpr
 import io.ksmt.expr.KRealToFpExpr
 import io.ksmt.expr.KRemIntExpr
+import io.ksmt.expr.KSeqAtExpr
+import io.ksmt.expr.KSeqConcatExpr
+import io.ksmt.expr.KSeqContainsExpr
+import io.ksmt.expr.KSeqEmptyExpr
+import io.ksmt.expr.KSeqExtractExpr
+import io.ksmt.expr.KSeqIndexOfExpr
+import io.ksmt.expr.KSeqLengthExpr
+import io.ksmt.expr.KSeqNthExpr
+import io.ksmt.expr.KSeqPrefixOfExpr
+import io.ksmt.expr.KSeqReplaceAllExpr
+import io.ksmt.expr.KSeqReplaceExpr
+import io.ksmt.expr.KSeqSuffixOfExpr
+import io.ksmt.expr.KSeqUnitExpr
+import io.ksmt.expr.KSeqValue
 import io.ksmt.expr.KSubArithExpr
 import io.ksmt.expr.KToIntRealExpr
 import io.ksmt.expr.KToRealIntExpr
@@ -162,6 +176,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KUninterpretedSort
 
@@ -347,4 +362,24 @@ interface KTransformerBase {
 
     // uninterpreted sort value
     fun transform(expr: KUninterpretedSortValue): KExpr<KUninterpretedSort>
+
+    // Existing transformers can handle new expression kinds via their generic fallback.
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : KSort> transformSequence(expr: KExpr<T>): KExpr<T> = transform(expr) as KExpr<T>
+
+    // sequence transformers
+    fun <E : KSort> transform(expr: KSeqEmptyExpr<E>): KExpr<KSeqSort<E>> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqUnitExpr<E>): KExpr<KSeqSort<E>> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqConcatExpr<E>): KExpr<KSeqSort<E>> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqLengthExpr<E>): KExpr<KIntSort> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqValue<E>): KExpr<KSeqSort<E>> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqExtractExpr<E>): KExpr<KSeqSort<E>> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqAtExpr<E>): KExpr<KSeqSort<E>> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqNthExpr<E>): KExpr<E> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqContainsExpr<E>): KExpr<KBoolSort> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqPrefixOfExpr<E>): KExpr<KBoolSort> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqSuffixOfExpr<E>): KExpr<KBoolSort> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqIndexOfExpr<E>): KExpr<KIntSort> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqReplaceExpr<E>): KExpr<KSeqSort<E>> = transformSequence(expr)
+    fun <E : KSort> transform(expr: KSeqReplaceAllExpr<E>): KExpr<KSeqSort<E>> = transformSequence(expr)
 }

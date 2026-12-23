@@ -10,6 +10,7 @@ import io.ksmt.solver.KTheory.LIA
 import io.ksmt.solver.KTheory.LRA
 import io.ksmt.solver.KTheory.NIA
 import io.ksmt.solver.KTheory.NRA
+import io.ksmt.solver.KTheory.Seq
 import io.ksmt.solver.KTheory.UF
 import io.ksmt.utils.mkConst
 import kotlin.test.Test
@@ -57,6 +58,17 @@ class OptimizeForTheoriesTest {
         }
     }
 
+    @Test
+    fun sequencesAreSolvedUnderEverySequenceTheoryCombination() {
+        val broken = SEQUENCE_THEORY_COMBINATIONS.mapNotNull { theories ->
+            val outcome = runCatching { solveUnsatisfiableSequenceFormula(theories) }
+                .fold({ "$it" }, { "threw ${it::class.simpleName}: ${it.message?.take(80)}" })
+            outcome.takeIf { it != "${KSolverStatus.UNSAT}" }?.let { "${theories.describe()} -> $it" }
+        }
+
+        assertTrue(broken.isEmpty(), "Expected UNSAT for every combination, but:\n" + broken.joinToString("\n"))
+    }
+
     /** Uninterpreted sort values must stay distinct whichever descriptor sort encodes them. */
     @Test
     fun uninterpretedSortValuesStayDistinctUnderBvDescriptor() {
@@ -85,6 +97,25 @@ class OptimizeForTheoriesTest {
             t(Array, UF, LIA), t(Array, UF, LIA, LRA), t(Array, UF, NIA), t(Array, UF, NIA, NRA),
             t(UF), t(UF, BV), t(UF, LIA), t(UF, LRA), t(UF, NIA), t(UF, NIA, NRA), t(UF, NRA),
         )
+
+        private val SEQUENCE_THEORY_COMBINATIONS: List<Set<KTheory>> = listOf(
+            t(Seq), t(Seq, LIA), t(Seq, NIA), t(Seq, LRA), t(Seq, BV), t(Seq, UF), t(Seq, Array, UF, NIA),
+        )
+
+        /** The element at offset `n` exists although `n` is past the end of `z`. */
+        private fun solveUnsatisfiableSequenceFormula(theories: Set<KTheory>): KSolverStatus =
+            KContext().use { ctx ->
+                KCvc5Solver(ctx).use { solver ->
+                    solver.configure { optimizeForTheories(theories, quantifiersAllowed = false) }
+                    with(ctx) {
+                        val z = mkConst("z", mkSeqSort(intSort))
+                        val n = intSort.mkConst("n")
+                        solver.assert(mkSeqExtract(z, n, mkIntNum(1)) eq mkSeqUnit(intSort.mkConst("i")))
+                        solver.assert(z.len lt n)
+                    }
+                    solver.check()
+                }
+            }
 
         private fun Set<KTheory>?.describe() =
             this?.map { it.name }?.sorted()?.joinToString(",") ?: "<null>"

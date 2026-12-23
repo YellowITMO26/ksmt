@@ -27,6 +27,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
@@ -403,6 +404,8 @@ class KCvc5Context(
         override fun visit(sort: KFpRoundingModeSort) = Unit
 
         override fun visit(sort: KUninterpretedSort) = cvc5Ctx.addUninterpretedSort(sort)
+
+        override fun <E : KSort> visit(sort: KSeqSort<E>) = sort.elementSort.accept(this)
 
         fun collect(decl: KDecl<*>) {
             decl.argSorts.map { it.accept(this) }

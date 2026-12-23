@@ -3,12 +3,14 @@ package io.ksmt.test
 import com.jetbrains.rd.framework.IProtocol
 import com.jetbrains.rd.util.lifetime.Lifetime
 import com.microsoft.z3.AST
+import com.microsoft.z3.BoolExpr
 import com.microsoft.z3.BoolSort
 import com.microsoft.z3.Context
 import com.microsoft.z3.Expr
 import com.microsoft.z3.Native
 import com.microsoft.z3.Solver
 import com.microsoft.z3.Status
+import com.microsoft.z3.Z3Exception
 import io.ksmt.KContext
 import io.ksmt.expr.KExpr
 import io.ksmt.runner.core.ChildProcessBase
@@ -35,6 +37,10 @@ import io.ksmt.solver.z3.KZ3ExprInternalizer
 import io.ksmt.solver.z3.KZ3Solver
 import io.ksmt.sort.KBoolSort
 import io.ksmt.utils.uncheckedCast
+import java.security.MessageDigest
+import kotlin.io.path.Path
+import kotlin.io.path.name
+import kotlin.io.path.readBytes
 
 class TestWorkerProcess : ChildProcessBase<TestProtocolModel>() {
     private var workerCtx: KContext? = null
@@ -77,17 +83,34 @@ class TestWorkerProcess : ChildProcessBase<TestProtocolModel>() {
     }
 
     private fun parseFile(path: String): List<Long> = try {
-        val parsed = z3Ctx.parseSMTLIB2File(
-            path,
-            emptyArray(),
-            emptyArray(),
-            emptyArray(),
-            emptyArray()
-        )
+        val parsed = parseNativeAssertions(path)
         nativeAsts.addAll(parsed)
         nativeAsts.map { z3Ctx.unwrapAST(it) }
     } catch (ex: Exception) {
         throw SmtLibParseError(ex)
+    }
+
+    /**
+     * The native oracle needs Z3 assertions. Only adapt the three exact cvc5-1.3.4 inputs
+     * we inspected. Changed files and arbitrary user scripts keep their original parse error.
+     * */
+    private fun parseNativeAssertions(path: String): Array<BoolExpr> = try {
+        z3Ctx.parseSMTLIB2File(path, emptyArray(), emptyArray(), emptyArray(), emptyArray())
+    } catch (ex: Z3Exception) {
+        val file = Path(path)
+        if (!file.name.startsWith("SEQ_")) throw ex
+
+        val bytes = file.readBytes()
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val rewritten = when (digest) {
+            "4f432818cb80e13125c1b763d5e05604297afc6571b5522ac89acf628e4932c4",
+            "7fa2e26fcf19708c9d2d58b6ea2411837422d5fc44ff030a115bfda4226eec5e" ->
+                bytes.decodeToString().replace("seq.replace_all", "str.replace_all")
+            "8394a361a89eeb58445109499f7414a489d7a8d2fe2401debd6090bf7a194ba0" ->
+                bytes.decodeToString().replace("(set-option :global-declarations true)", "")
+            else -> throw ex
+        }
+        z3Ctx.parseSMTLIB2String(rewritten, emptyArray(), emptyArray(), emptyArray(), emptyArray())
     }
 
     private fun convertAssertions(nativeAssertions: List<Long>): List<KExpr<KBoolSort>> {

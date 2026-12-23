@@ -17,6 +17,7 @@ import io.ksmt.solver.KTheory.LIA
 import io.ksmt.solver.KTheory.LRA
 import io.ksmt.solver.KTheory.NIA
 import io.ksmt.solver.KTheory.NRA
+import io.ksmt.solver.KTheory.Seq
 import io.ksmt.solver.KTheory.UF
 import io.ksmt.sort.KArithSort
 import io.ksmt.sort.KArray2Sort
@@ -29,6 +30,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
@@ -128,6 +130,11 @@ class KExprTheoryRequirement(ctx: KContext) : KNonRecursiveTransformer(ctx) {
 
         override fun visit(sort: KUninterpretedSort) {
             usedTheories += UF
+        }
+
+        override fun <E : KSort> visit(sort: KSeqSort<E>) {
+            usedTheories += Seq
+            sort.elementSort.accept(this)
         }
     }
 }

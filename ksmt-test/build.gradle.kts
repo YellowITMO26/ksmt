@@ -19,7 +19,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.6.4")
     implementation(kotlin("reflect"))
 
-    testImplementation("org.junit.jupiter", "junit-jupiter-params", "5.8.2")
+    testImplementation("org.junit.jupiter:junit-jupiter-params:5.8.2")
 
     jmh("org.openjdk.jmh:jmh-core:1.36")
     jmh("org.openjdk.jmh:jmh-generator-annprocess:1.36")
@@ -31,6 +31,12 @@ val runBenchmarksBasedTests = project.booleanProperty("runBenchmarksBasedTests")
 val benchmarkChunkMaxSize = project.intProperty("benchmarkChunkSize") ?: Int.MAX_VALUE
 // Use only a [benchmarkChunk] chunk of test data
 val benchmarkChunk = project.intProperty("benchmarkChunk") ?: 0
+
+// Use only benchmarks whose name starts with the given prefix (e.g. SEQ_)
+val benchmarkNamePrefix = project.stringProperty("benchmarkNamePrefix") ?: ""
+
+// Size of each of the test worker and solver worker process pools
+val benchmarkWorkerPoolSize = project.intProperty("benchmarkWorkerPoolSize") ?: 4
 
 // use benchmarks from testData directory instead of downloading
 val usePreparedBenchmarks = project.booleanProperty("usePreparedBenchmarks") ?: true
@@ -84,54 +90,73 @@ val smtLibBenchmarks = listOfNotNull(
 )
 
 val testDataDir = projectDir.resolve("testData")
-val unpackedTestDataDir = testDataDir.resolve("data")
+val unpackedTestDataDir = providers.gradleProperty("benchmarkDataDir").orNull?.let { file(it) }
+    ?: testDataDir.resolve("data")
 val downloadedTestData = testDataDir.resolve("testData.zip")
 
 val smtLibBenchmarkTestDataDownload = smtLibBenchmarks.map { mkSmtLibBenchmarkTestData(it) }
-val smtLibBenchmarkTestDataPrepared = usePreparedSmtLibBenchmarkTestData(unpackedTestDataDir)
+// Sequence benchmarks from the cvc5 regression suite (https://github.com/cvc5/cvc5, tag cvc5-1.3.4, BSD-3-Clause).
+// See seq-benchmarks.txt for the allowlist.
+val seqBenchmarkTestData = mkSeqBenchmarkTestData(projectDir.resolve("seq-benchmarks.txt"))
 
-val prepareTestData by tasks.registering {
-    tasks.withType<ProcessResources>().forEach { it.enabled = false }
+val benchmarkData = layout.buildDirectory.dir("benchmarks/testData")
+val prepareTestData by tasks.registering(Sync::class) {
+    description = "Combine sequence regressions and SMT-LIB benchmarks."
+    from(seqBenchmarkTestData)
     if (usePreparedBenchmarks) {
-        dependsOn.add(smtLibBenchmarkTestDataPrepared)
+        inputs.dir(unpackedTestDataDir)
+        from(unpackedTestDataDir)
     } else {
-        dependsOn.addAll(smtLibBenchmarkTestDataDownload)
+        from(smtLibBenchmarkTestDataDownload)
     }
+    into(benchmarkData)
+    duplicatesStrategy = DuplicatesStrategy.FAIL
 }
 
 val testDataRevision = project.stringProperty("testDataRevision") ?: "no-revision"
 val downloadPreparedBenchmarksTestData = downloadPreparedSmtLibBenchmarkTestData(
     downloadPath = downloadedTestData,
-    testDataPath = unpackedTestDataDir,
+    testDataPath = testDataDir.resolve("data"),
     version = testDataRevision
 )
 
-tasks.withType<Test> {
+fun Test.useBenchmarks(chunk: Int, size: Int, prefix: String) {
+    inputs.files(prepareTestData)
+    environment("benchmarkDataDir", benchmarkData.get().asFile.absolutePath)
+    val settings = mapOf(
+        "benchmarkChunkMaxSize" to size,
+        "benchmarkChunk" to chunk,
+        "benchmarkNamePrefix" to prefix,
+        "benchmarkWorkerPoolSize" to benchmarkWorkerPoolSize,
+    )
+    inputs.properties(settings)
+    environment(settings)
+    project.stringProperty("benchmarkTestMaxHeap")?.let { maxHeapSize = it }
+    inputs.property("benchmarkHeap", providers.gradleProperty("benchmarkTestMaxHeap").orElse("default"))
+}
+
+tasks.test {
     if (runBenchmarksBasedTests) {
-        dependsOn.add(prepareTestData)
-        environment("benchmarkChunkMaxSize", benchmarkChunkMaxSize)
-        environment("benchmarkChunk", benchmarkChunk)
+        useBenchmarks(benchmarkChunk, benchmarkChunkMaxSize, benchmarkNamePrefix)
     } else {
         exclude("io/ksmt/test/benchmarks/**")
-
-        testLogging {
-            showStandardStreams = true
-            outputs.upToDateWhen { false }
-        }
+        testLogging.showStandardStreams = true
+        outputs.upToDateWhen { false }
     }
 }
 
 /**
- * Merge all binary test reports starting with [testReportMergePrefix]
- * from the [reports] directory into a single HTML report.
+ * Merge all binary test reports starting with `testReportMergePrefix`
+ * from the `reports` directory into a single HTML report.
  * Used in CI in a combination with [benchmarkChunk].
  * */
-task<TestReport>("mergeTestReports") {
+tasks.register<TestReport>("mergeTestReports") {
+    description = "Merge binary test results from CI chunks."
     val mergePrefix = stringProperty("testReportMergePrefix")
     if (mergePrefix != null) {
-        destinationDir = rootDir.resolve(mergePrefix)
+        destinationDirectory.set(rootDir.resolve(mergePrefix))
         val reports = rootDir.resolve("reports").listFiles { f: File -> f.name.startsWith(mergePrefix) }
-        reportOn(*reports)
+        testResults.from(reports.orEmpty().toList())
     }
 }
 

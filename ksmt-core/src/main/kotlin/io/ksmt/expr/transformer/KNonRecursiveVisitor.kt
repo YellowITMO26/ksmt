@@ -118,6 +118,19 @@ import io.ksmt.expr.KOrExpr
 import io.ksmt.expr.KPowerArithExpr
 import io.ksmt.expr.KRealToFpExpr
 import io.ksmt.expr.KRemIntExpr
+import io.ksmt.expr.KSeqAtExpr
+import io.ksmt.expr.KSeqConcatExpr
+import io.ksmt.expr.KSeqContainsExpr
+import io.ksmt.expr.KSeqEmptyExpr
+import io.ksmt.expr.KSeqExtractExpr
+import io.ksmt.expr.KSeqIndexOfExpr
+import io.ksmt.expr.KSeqLengthExpr
+import io.ksmt.expr.KSeqNthExpr
+import io.ksmt.expr.KSeqPrefixOfExpr
+import io.ksmt.expr.KSeqReplaceAllExpr
+import io.ksmt.expr.KSeqReplaceExpr
+import io.ksmt.expr.KSeqSuffixOfExpr
+import io.ksmt.expr.KSeqUnitExpr
 import io.ksmt.expr.KSubArithExpr
 import io.ksmt.expr.KToIntRealExpr
 import io.ksmt.expr.KToRealIntExpr
@@ -804,4 +817,44 @@ abstract class KNonRecursiveVisitor<V : Any>(
             dependencyResults
         }
     }
+
+    // sequence visitors
+    override fun <E : KSort> visit(expr: KSeqEmptyExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqUnitExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.element, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqConcatExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.args, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqLengthExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.arg, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqExtractExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.arg, expr.offset, expr.length, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqAtExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.arg, expr.index, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqNthExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.arg, expr.index, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqContainsExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.arg, expr.subsequence, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqPrefixOfExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.prefix, expr.arg, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqSuffixOfExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.suffix, expr.arg, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqIndexOfExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.arg, expr.subsequence, expr.start, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqReplaceExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.arg, expr.pattern, expr.replacement, ::visitApp)
+
+    override fun <E : KSort> visit(expr: KSeqReplaceAllExpr<E>): KExprVisitResult<V> =
+        visitExprAfterVisitedDefault(expr, expr.arg, expr.pattern, expr.replacement, ::visitApp)
 }

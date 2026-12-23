@@ -37,7 +37,8 @@ class SymFpuBenchmarksBasedTest : BenchmarksBasedTest() {
 
     companion object {
         @JvmStatic
-        fun testData() = testData { "FP" in it }
+        // Sequences are not bit-blasted by SymFpu, so sequence benchmarks pass through to Z3
+        fun testData() = testData { "FP" in it || isSeqBenchmark(it) }
     }
 }
 

@@ -34,6 +34,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
@@ -351,6 +352,10 @@ open class KBitwuzlaContext(val ctx: KContext) : AutoCloseable {
         override fun <R : KSort> visit(sort: KArrayNSort<R>) {
             sort.domainSorts.forEach { it.accept(this) }
             sort.range.accept(this)
+        }
+
+        override fun <E : KSort> visit(sort: KSeqSort<E>) {
+            sort.elementSort.accept(this)
         }
 
         override fun visit(sort: KBoolSort) {

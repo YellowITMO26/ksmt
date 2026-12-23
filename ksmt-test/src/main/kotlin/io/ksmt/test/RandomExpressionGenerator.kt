@@ -5,6 +5,8 @@ import io.ksmt.KContext
 import io.ksmt.expr.KExpr
 import io.ksmt.expr.KFpRoundingMode
 import io.ksmt.expr.KInterpretedValue
+import io.ksmt.expr.KSeqConcatExpr
+import io.ksmt.expr.KSeqValue
 import io.ksmt.sort.KArray2Sort
 import io.ksmt.sort.KArray3Sort
 import io.ksmt.sort.KArrayNSort
@@ -18,6 +20,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
@@ -168,6 +171,7 @@ class RandomExpressionGenerator {
     }
 
     companion object {
+        private const val MAX_SEQ_SIZE = 64
 
         val noFreshConstants: (KFunction<*>) -> Boolean = {  it != freshConstGen }
 
@@ -175,6 +179,8 @@ class RandomExpressionGenerator {
             KContext::class.members
                 .filter { it.visibility == KVisibility.PUBLIC }
                 .filterIsInstance<KFunction<*>>()
+                // Reflection doesn't guarantee member order, so the same seed would generate different expressions
+                .sortedBy { it.toString() }
         }
 
         private val generators by lazy {
@@ -239,6 +245,16 @@ class RandomExpressionGenerator {
         private val arraySortGen by lazy {
             sortGenerators.single {
                 it.function.match("mkArraySort", KSort::class, KSort::class)
+            }
+        }
+        private val seqValueGen by lazy {
+            generators.single {
+                it.function.match("mkSeqValue", KSeqSort::class, List::class)
+            }
+        }
+        private val seqSortGen by lazy {
+            sortGenerators.single {
+                it.function.match("mkSeqSort", KSort::class)
             }
         }
 
@@ -396,7 +412,13 @@ class RandomExpressionGenerator {
                     it.type?.mkSortProvider(references)
                         ?: generationFailed("Array sort type is not available")
                 }
-                return ArraySortProvider(domain, range)
+                return ParametricSortProvider({ arraySortGen.function }, mapOf("D" to domain, "R" to range))
+            }
+
+            if (this.isSubclassOf(KSeqSort::class)) {
+                val element = arguments.single().type?.mkSortProvider(references)
+                    ?: generationFailed("Sequence element sort type is not available")
+                return ParametricSortProvider({ seqSortGen.function }, mapOf("E" to element))
             }
 
             if (this.isKSort() && sortClass != null) {
@@ -453,6 +475,17 @@ class RandomExpressionGenerator {
 
             override fun <R : KSort> visit(sort: KArrayNSort<R>): AstGenerator<ExprArgument> =
                 generateArray(sort)
+
+            override fun <E : KSort> visit(sort: KSeqSort<E>): AstGenerator<ExprArgument> {
+                val elementSortArgument = SortArgument(sort.elementSort, generationContext.findSortIdx(sort.elementSort))
+                val elementGenerator = sort.elementSort.accept(ConstExprGenerator(elementSortArgument, generationContext))
+                val element = elementGenerator.generate(generationContext)
+                // Sequence value elements must be values, e.g. an array constant is not
+                val elements = listOfNotNull(element.takeIf { it.value is KInterpretedValue<*> })
+                return AstGenerator(seqValueGen.function, seqValueGen.refSortProviders, emptyList()) {
+                    listOf(sortArgument, ListArgument(elements))
+                }
+            }
         }
 
         sealed interface Argument {
@@ -503,16 +536,19 @@ class RandomExpressionGenerator {
             }
         }
 
-        private class ArraySortProvider(val domain: SortProvider, val range: SortProvider) : SortProvider {
+        /**
+         * A sort made by [sortFunction] from the sorts of [params], e.g. an array sort from its domain and range.
+         * The function is resolved lazily, since sort generators are not available while providers are created.
+         * */
+        private class ParametricSortProvider(
+            val sortFunction: () -> KFunction<*>,
+            val params: Map<String, SortProvider>
+        ) : SortProvider {
             override fun resolve(generationContext: GenerationContext, references: Map<String, SortArgument>): SortArgument {
-                val generationParams = mapOf(
-                    "D" to domain,
-                    "R" to range
-                )
                 val generator = AstGenerator<SortArgument>(
-                    arraySortGen.function,
-                    generationParams,
-                    generationParams.keys.map { ReferenceSortProvider(it) }
+                    sortFunction(),
+                    params,
+                    params.keys.map { ReferenceSortProvider(it) }
                 )
                 val expr = generator.mkSeed(generationContext, references)
                 val sort = expr.value.sort
@@ -606,6 +642,9 @@ class RandomExpressionGenerator {
                 }
 
                 if (ast is KSort) {
+                    if (ast.isNestedSeq()) {
+                        generationFailed("Nested sequences are not generated")
+                    }
                     var idx = generationContext.registerSort(ast)
                     if (idx == -1) {
                         idx = generationContext.findSortIdx(ast)
@@ -620,6 +659,11 @@ class RandomExpressionGenerator {
             private fun KExpr<*>.isCorrect(): Boolean {
                 val sort = sort
                 if (sort is KBvSort && sort.sizeBits == 0u) return false
+                if (sort.isNestedSeq()) return false
+                // Concatenation of sequence values doubles their size,
+                // and operations over large values (e.g. replace all) result in enormous expressions
+                if (this is KSeqValue<*> && elements.size > MAX_SEQ_SIZE) return false
+                if (this is KSeqConcatExpr<*> && args.size > MAX_SEQ_SIZE) return false
                 return true
             }
         }
@@ -755,6 +799,17 @@ class RandomExpressionGenerator {
                 registeredSorts[sort] ?: generationFailed("No idx for sort $sort")
         }
     }
+}
+
+/**
+ * Nested sequences are never generated because of known Z3 bugs (#11544, #11545, #11595).
+ * */
+internal fun KSort.isNestedSeq(): Boolean = this is KSeqSort<*> && elementSort.mentionsSeq()
+
+private fun KSort.mentionsSeq(): Boolean = when (this) {
+    is KSeqSort<*> -> true
+    is KArraySortBase<*> -> range.mentionsSeq() || domainSorts.any { it.mentionsSeq() }
+    else -> false
 }
 
 @Suppress("SwallowedException")

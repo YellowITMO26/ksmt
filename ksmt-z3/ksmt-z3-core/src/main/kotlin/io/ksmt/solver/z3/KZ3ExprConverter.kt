@@ -11,6 +11,9 @@ import com.microsoft.z3.getAppArgs
 import com.microsoft.z3.getArraySortDomain
 import com.microsoft.z3.intOrNull
 import com.microsoft.z3.longOrNull
+import io.ksmt.expr.rewrite.simplify.simplifySeqConcat
+import io.ksmt.expr.rewrite.simplify.simplifySeqEmpty
+import io.ksmt.expr.rewrite.simplify.simplifySeqUnit
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import io.ksmt.KContext
 import io.ksmt.decl.KDecl
@@ -37,11 +40,15 @@ import io.ksmt.sort.KBv1Sort
 import io.ksmt.sort.KBvSort
 import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
+import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KUninterpretedSort
 import io.ksmt.utils.asExpr
 import io.ksmt.utils.uncheckedCast
+
+private typealias SeqExpr = KExpr<KSeqSort<KSort>>
 
 @Suppress("LargeClass")
 open class KZ3ExprConverter(
@@ -125,16 +132,31 @@ open class KZ3ExprConverter(
                 mkUninterpretedSort(name)
             }
             Z3_sort_kind.Z3_ROUNDING_MODE_SORT -> mkFpRoundingModeSort()
+            Z3_sort_kind.Z3_SEQ_SORT -> convertNativeSeqSort(sort)
+            Z3_sort_kind.Z3_CHAR_SORT,
+            Z3_sort_kind.Z3_RE_SORT -> throw unsupportedStringSortException(sort)
             Z3_sort_kind.Z3_DATATYPE_SORT,
             Z3_sort_kind.Z3_RELATION_SORT,
             Z3_sort_kind.Z3_FINITE_DOMAIN_SORT,
-            Z3_sort_kind.Z3_SEQ_SORT,
-            Z3_sort_kind.Z3_RE_SORT,
-            Z3_sort_kind.Z3_CHAR_SORT,
             Z3_sort_kind.Z3_TYPE_VAR,
             Z3_sort_kind.Z3_UNKNOWN_SORT -> TODO("$sort is not supported yet")
             null -> error("z3 sort kind cannot be null")
         }
+    }
+
+    /**
+     * Strings are not sequences of characters in ksmt (ADR-0001),
+     * so Z3 String, Unicode (Char) and regular expression sorts are rejected.
+     * */
+    private fun unsupportedStringSortException(sort: Long) =
+        KSolverUnsupportedFeatureException("Z3 sort ${Native.sortToString(nCtx, sort)} is not supported")
+
+    open fun KContext.convertNativeSeqSort(sort: Long): KSort {
+        if (Native.isStringSort(nCtx, sort)) {
+            throw unsupportedStringSortException(sort)
+        }
+        val element = Native.getSeqSortBasis(nCtx, sort).convertSort<KSort>()
+        return mkSeqSort(element)
     }
 
     open fun KContext.convertNativeArraySort(sort: Long): KSort {
@@ -412,6 +434,46 @@ open class KZ3ExprConverter(
                 throw KSolverUnsupportedFeatureException("Fp $declKind is not supported")
             }
 
+            Z3_decl_kind.Z3_OP_SEQ_EMPTY -> convert {
+                simplifySeqEmpty(Native.getSort(nCtx, expr).convertSort<KSeqSort<KSort>>())
+            }
+
+            Z3_decl_kind.Z3_OP_SEQ_UNIT -> expr.convert { element: KExpr<KSort> -> simplifySeqUnit(element) }
+            Z3_decl_kind.Z3_OP_SEQ_CONCAT -> expr.convertList { args: List<SeqExpr> -> simplifySeqConcat(args) }
+
+            Z3_decl_kind.Z3_OP_SEQ_LENGTH -> expr.convert { arg: SeqExpr -> mkSeqLength(arg) }
+            Z3_decl_kind.Z3_OP_SEQ_EXTRACT ->
+                expr.convert { arg: SeqExpr, offset: KExpr<KIntSort>, length: KExpr<KIntSort> ->
+                    mkSeqExtract(arg, offset, length)
+                }
+            Z3_decl_kind.Z3_OP_SEQ_AT -> expr.convert { arg: SeqExpr, index: KExpr<KIntSort> ->
+                mkSeqAt(arg, index)
+            }
+            Z3_decl_kind.Z3_OP_SEQ_NTH -> expr.convert { arg: SeqExpr, index: KExpr<KIntSort> ->
+                mkSeqNth(arg, index)
+            }
+            Z3_decl_kind.Z3_OP_SEQ_CONTAINS ->
+                expr.convert { arg: SeqExpr, subsequence: SeqExpr ->
+                    mkSeqContains(arg, subsequence)
+                }
+            Z3_decl_kind.Z3_OP_SEQ_PREFIX ->
+                expr.convert { prefix: SeqExpr, arg: SeqExpr ->
+                    mkSeqPrefixOf(prefix, arg)
+                }
+            Z3_decl_kind.Z3_OP_SEQ_SUFFIX ->
+                expr.convert { suffix: SeqExpr, arg: SeqExpr ->
+                    mkSeqSuffixOf(suffix, arg)
+                }
+            Z3_decl_kind.Z3_OP_SEQ_INDEX -> convertSeqIndexOf(expr)
+            Z3_decl_kind.Z3_OP_SEQ_REPLACE ->
+                expr.convert { arg: SeqExpr, pattern: SeqExpr, replacement: SeqExpr ->
+                    mkSeqReplace(arg, pattern, replacement)
+                }
+            Z3_decl_kind.Z3_OP_SEQ_REPLACE_ALL ->
+                expr.convert { arg: SeqExpr, pattern: SeqExpr, replacement: SeqExpr ->
+                    mkSeqReplaceAll(arg, pattern, replacement)
+                }
+
             Z3_decl_kind.Z3_OP_INTERNAL -> tryConvertInternalAppExpr(expr, decl)
 
             Z3_decl_kind.Z3_OP_RECURSIVE -> {
@@ -603,6 +665,11 @@ open class KZ3ExprConverter(
                 mkFpToBvExpr(rm, fp, size, isSigned = false)
             }
 
+            // A self-referential model value, e.g. `(define-fun d () (Seq (Seq Int)) (seq.unit (seq.nth_i d 0)))`
+            "seq.nth_i" -> throw KSolverUnsupportedFeatureException(
+                "$INCOMPLETE_SEQ_MODEL_MESSAGE: ${Native.astToString(nCtx, expr)}"
+            )
+
             else -> throw KSolverUnsupportedFeatureException("Z3 internal decl $internalDeclName is not supported")
         }
     }
@@ -620,6 +687,20 @@ open class KZ3ExprConverter(
         }
         mkFpRoundingModeExpr(roundingMode)
     }
+
+    /**
+     * Z3 also has a two-argument seq.indexof that searches from the start.
+     * */
+    private fun convertSeqIndexOf(expr: Long): ExprConversionResult =
+        if (Native.getAppNumArgs(nCtx, expr) == 2) {
+            expr.convert { arg: SeqExpr, subsequence: SeqExpr ->
+                ctx.mkSeqIndexOf(arg, subsequence, ctx.mkIntNum(0))
+            }
+        } else {
+            expr.convert { arg: SeqExpr, subsequence: SeqExpr, start: KExpr<KIntSort> ->
+                ctx.mkSeqIndexOf(arg, subsequence, start)
+            }
+        }
 
     private fun convertArrayStore(expr: Long): ExprConversionResult =
         when (Native.getAppNumArgs(nCtx, expr)) {
@@ -778,4 +859,13 @@ open class KZ3ExprConverter(
     inline fun <T : KSort> Long.convertReduced(op: (KExpr<T>, KExpr<T>) -> KExpr<T>) =
         convertReduced(getAppArgs(nCtx, this), op)
 
+    companion object {
+        /**
+         * Start of the message of a [KSolverUnsupportedFeatureException] thrown when a Z3 model
+         * leaves an element of a nested sequence without a value (Z3 internal decl `seq.nth_i`).
+         * */
+        internal const val INCOMPLETE_SEQ_MODEL_CODE = "[Z3_INCOMPLETE_SEQ_MODEL]"
+        internal const val INCOMPLETE_SEQ_MODEL_MESSAGE =
+            "$INCOMPLETE_SEQ_MODEL_CODE Z3 model leaves a nested sequence element without a value"
+    }
 }

@@ -9,3 +9,6 @@ build
 
 # ignore ksmt test data
 ksmt-test/testData
+
+# Kotlin 2.x project-level cache
+.kotlin/

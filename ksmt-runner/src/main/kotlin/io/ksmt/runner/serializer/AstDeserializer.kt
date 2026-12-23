@@ -12,6 +12,7 @@ import io.ksmt.sort.KArraySortBase
 import io.ksmt.sort.KBoolSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KUninterpretedSort
 import io.ksmt.utils.uncheckedCast
@@ -100,6 +101,7 @@ class AstDeserializer(
             SortKind.Array3 -> mkArraySort(readSort(), readSort(), readSort(), readSort())
             SortKind.ArrayN -> mkArrayNSort(readAstArray().uncheckedCast(), readSort())
             SortKind.Uninterpreted -> mkUninterpretedSort(readString())
+            SortKind.Seq -> mkSeqSort(readSort())
         }
     }
 
@@ -287,6 +289,22 @@ class AstDeserializer(
             ExprKind.UninterpretedSortValue -> {
                 mkUninterpretedSortValue(readSort() as KUninterpretedSort, readInt())
             }
+            ExprKind.SeqEmptyExpr -> mkSeqEmptyNoSimplify(readSort() as KSeqSort<KSort>)
+            ExprKind.SeqUnitExpr -> mkSeqUnitNoSimplify(readExpr<KSort>())
+            ExprKind.SeqConcatExpr -> mkSeqConcatNoSimplify(readAstArray() as List<KExpr<KSeqSort<KSort>>>)
+            ExprKind.SeqLengthExpr -> mkSeqLengthNoSimplify(readExpr<KSeqSort<KSort>>())
+            ExprKind.SeqValue -> mkSeqValue(readSort() as KSeqSort<KSort>, readAstArray() as List<KExpr<KSort>>)
+            ExprKind.SeqExtractExpr -> mkSeqExtractNoSimplify(
+                readExpr<KSeqSort<KSort>>(), readExpr(), readExpr()
+            )
+            ExprKind.SeqAtExpr -> mkSeqAtNoSimplify(readExpr<KSeqSort<KSort>>(), readExpr())
+            ExprKind.SeqNthExpr -> mkSeqNthNoSimplify(readExpr<KSeqSort<KSort>>(), readExpr())
+            ExprKind.SeqContainsExpr -> mkSeqContainsNoSimplify(readExpr<KSeqSort<KSort>>(), readExpr())
+            ExprKind.SeqPrefixOfExpr -> mkSeqPrefixOfNoSimplify(readExpr<KSeqSort<KSort>>(), readExpr())
+            ExprKind.SeqSuffixOfExpr -> mkSeqSuffixOfNoSimplify(readExpr<KSeqSort<KSort>>(), readExpr())
+            ExprKind.SeqIndexOfExpr -> mkSeqIndexOfNoSimplify(readExpr<KSeqSort<KSort>>(), readExpr(), readExpr())
+            ExprKind.SeqReplaceExpr -> mkSeqReplaceNoSimplify(readExpr<KSeqSort<KSort>>(), readExpr(), readExpr())
+            ExprKind.SeqReplaceAllExpr -> mkSeqReplaceAllNoSimplify(readExpr<KSeqSort<KSort>>(), readExpr(), readExpr())
         }
     }
     

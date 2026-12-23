@@ -11,6 +11,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
@@ -88,6 +89,11 @@ open class KCvc5SortInternalizer(
         // uninterpreted sorts incremental collection optimization
         cvc5Ctx.addUninterpretedSort(sort)
         tm.builder { mkUninterpretedSort(sort.name) }
+    }
+
+    override fun <E : KSort> visit(sort: KSeqSort<E>): Sort = cvc5Ctx.internalizeSort(sort) {
+        val element = sort.elementSort.internalizeCvc5Sort()
+        tm.builder { mkSequenceSort(element) }
     }
 
     @Suppress("MemberVisibilityCanBePrivate")

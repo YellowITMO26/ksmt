@@ -13,4 +13,6 @@ interface KSortVisitor<T> {
     fun <R : KSort> visit(sort: KArrayNSort<R>): T
     fun visit(sort: KFpRoundingModeSort): T
     fun visit(sort: KUninterpretedSort): T
+    @Suppress("UNCHECKED_CAST")
+    fun <E : KSort> visit(sort: KSeqSort<E>): T = visit(sort as KSort) as T
 }

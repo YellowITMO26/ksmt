@@ -92,7 +92,7 @@ class KYicesSolver(private val ctx: KContext) : KSolver<KYicesSolverConfiguratio
         trackedAssertions.add(currentLevelTrackedAssertions)
     }
 
-    override fun pop(n: UInt) = yicesTry {
+    override fun pop(n: UInt): Unit = yicesTry {
         val currentScope = trackedAssertions.lastIndex.toUInt()
         require(n <= currentScope) {
             "Can not pop $n scope levels because current scope level is $currentScope"

@@ -15,6 +15,7 @@ import io.ksmt.sort.KBv8Sort
 import io.ksmt.sort.KBvSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 
 interface KDeclVisitor<T> {
@@ -131,4 +132,19 @@ interface KDeclVisitor<T> {
     fun <S : KBvSort> visit(decl: KBvNegNoOverflowDecl<S>): T = visit(decl as KFuncDecl<KBoolSort>)
     fun <S : KBvSort> visit(decl: KBvMulNoOverflowDecl<S>): T = visit(decl as KFuncDecl<KBoolSort>)
     fun <S : KBvSort> visit(decl: KBvMulNoUnderflowDecl<S>): T = visit(decl as KFuncDecl<KBoolSort>)
+
+    fun <E : KSort> visit(decl: KSeqEmptyDecl<E>): T = visit(decl as KConstDecl<KSeqSort<E>>)
+    fun <E : KSort> visit(decl: KSeqUnitDecl<E>): T = visit(decl as KFuncDecl<KSeqSort<E>>)
+    fun <E : KSort> visit(decl: KSeqConcatDecl<E>): T = visit(decl as KFuncDecl<KSeqSort<E>>)
+    fun <E : KSort> visit(decl: KSeqLengthDecl<E>): T = visit(decl as KFuncDecl<KIntSort>)
+    fun <E : KSort> visit(decl: KSeqValueDecl<E>): T = visit(decl as KConstDecl<KSeqSort<E>>)
+    fun <E : KSort> visit(decl: KSeqExtractDecl<E>): T = visit(decl as KFuncDecl<KSeqSort<E>>)
+    fun <E : KSort> visit(decl: KSeqAtDecl<E>): T = visit(decl as KFuncDecl<KSeqSort<E>>)
+    fun <E : KSort> visit(decl: KSeqNthDecl<E>): T = visit(decl as KFuncDecl<E>)
+    fun <E : KSort> visit(decl: KSeqContainsDecl<E>): T = visit(decl as KFuncDecl<KBoolSort>)
+    fun <E : KSort> visit(decl: KSeqPrefixOfDecl<E>): T = visit(decl as KFuncDecl<KBoolSort>)
+    fun <E : KSort> visit(decl: KSeqSuffixOfDecl<E>): T = visit(decl as KFuncDecl<KBoolSort>)
+    fun <E : KSort> visit(decl: KSeqIndexOfDecl<E>): T = visit(decl as KFuncDecl<KIntSort>)
+    fun <E : KSort> visit(decl: KSeqReplaceDecl<E>): T = visit(decl as KFuncDecl<KSeqSort<E>>)
+    fun <E : KSort> visit(decl: KSeqReplaceAllDecl<E>): T = visit(decl as KFuncDecl<KSeqSort<E>>)
 }

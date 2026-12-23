@@ -24,6 +24,7 @@ import io.ksmt.sort.KArraySortBase
 import io.ksmt.sort.KBoolSort
 import io.ksmt.sort.KBvSort
 import io.ksmt.sort.KFpSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KUninterpretedSort
 import io.ksmt.utils.uncheckedCast
@@ -35,7 +36,8 @@ open class KExprSimplifier(override val ctx: KContext) :
     KArithExprSimplifier,
     KBvExprSimplifier,
     KFpExprSimplifier,
-    KArrayExprSimplifier {
+    KArrayExprSimplifier,
+    KSeqExprSimplifier {
 
     fun <T : KSort> KContext.preprocess(expr: KEqExpr<T>): KExpr<KBoolSort> =
         if (expr.lhs == expr.rhs) trueExpr else expr
@@ -46,12 +48,15 @@ open class KExprSimplifier(override val ctx: KContext) :
 
         return when (lhs.sort) {
             boolSort -> this@KExprSimplifier.simplifyEqBool(lhs.uncheckedCast(), rhs.uncheckedCast())
-            intSort -> simplifyEqInt(lhs.uncheckedCast(), rhs.uncheckedCast())
+            // Sequence lengths compared with constants, see [rewriteSeqLengthEq]
+            intSort -> rewriteSeqLengthEq(lhs.uncheckedCast(), rhs.uncheckedCast())?.let { rewrite(it) }
+                ?: simplifyEqInt(lhs.uncheckedCast(), rhs.uncheckedCast())
             realSort -> simplifyEqReal(lhs.uncheckedCast(), rhs.uncheckedCast())
             is KBvSort -> simplifyEqBv(lhs as KExpr<KBvSort>, rhs.uncheckedCast())
             is KFpSort -> simplifyEqFp(lhs as KExpr<KFpSort>, rhs.uncheckedCast())
             is KArraySortBase<*> -> simplifyEqArray(lhs as KExpr<KArraySortBase<KSort>>, rhs.uncheckedCast())
             is KUninterpretedSort -> simplifyEqUninterpreted(lhs.uncheckedCast(), rhs.uncheckedCast())
+            is KSeqSort<*> -> simplifyEqSeq(lhs as KExpr<KSeqSort<KSort>>, rhs.uncheckedCast())
             else -> withExpressionsOrdered(lhs, rhs, ::mkEqNoSimplify)
         }
     }
@@ -121,6 +126,7 @@ open class KExprSimplifier(override val ctx: KContext) :
             is KBvSort -> areDefinitelyDistinctBv(lhs as KExpr<KBvSort>, rhs.uncheckedCast())
             is KFpSort -> areDefinitelyDistinctFp(lhs as KExpr<KFpSort>, rhs.uncheckedCast())
             is KUninterpretedSort -> areDefinitelyDistinctUninterpreted(lhs.uncheckedCast(), rhs.uncheckedCast())
+            is KSeqSort<*> -> areDefinitelyDistinctSeq(lhs as KExpr<KSeqSort<KSort>>, rhs.uncheckedCast())
             else -> false
         }
     }
