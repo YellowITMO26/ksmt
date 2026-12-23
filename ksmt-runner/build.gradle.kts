@@ -23,6 +23,7 @@ kotlin {
 
 dependencies {
     implementation(project(":ksmt-core"))
+    implementation(project(":ksmt-adt"))
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.6.4")
 
@@ -30,6 +31,7 @@ dependencies {
     api("com.jetbrains.rd:rd-framework:2022.3.2")
 
     rdgenModelsCompileClasspath("com.jetbrains.rd:rd-gen:2022.3.2")
+    rdGenConfiguration("com.jetbrains.rd:rd-gen:2022.3.2")
 
     testImplementation(kotlin("test"))
 

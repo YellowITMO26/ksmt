@@ -129,6 +129,27 @@ with(ctx) {
 }
 ```
 
+### Algebraic datatypes
+
+KSMT provides a single API for algebraic datatypes (ADTs) on all supported solvers.
+Z3 and cvc5 use their native datatype implementations, while Yices2 and Bitwuzla use the refined `ksmt-adt` path.
+
+Use the standard runner API to create an ADT-capable solver:
+
+```kotlin
+KSolverRunnerManager(workerPoolSize = 2).use { manager ->
+    manager.createSolver(ctx, KZ3Solver::class).use { solver ->
+        solver.assert(ctx.mkEq(xs, cons(head, tail)))
+        solver.check(10.seconds)
+    }
+}
+```
+
+Direct `KYicesSolver(ctx)` and `KBitwuzlaSolver(ctx)` constructors remain native-only and do not enable ADT refinement.
+Unsupported features are rejected before `check` with a single `KSolverUnsupportedFeatureException`.
+Recursive ADT solving is bounded by `KAdtSolverOptions`; exceeding the budget returns `UNKNOWN`, not an exception.
+For the full capability matrix and limitations, see [ksmt-adt/README.md](../ksmt-adt/README.md).
+
 ### Solver-independent models
 
 By default, SMT solver models are lazily initialized.

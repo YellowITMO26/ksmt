@@ -39,6 +39,7 @@ class SolverProtocolModel private constructor(
     companion object : ISerializersOwner {
         
         override fun registerSerializersCore(serializers: ISerializers)  {
+            serializers.register(AdtOptions)
             serializers.register(CreateSolverParams)
             serializers.register(SolverConfigurationParam)
             serializers.register(SolverConfigurationTheories)
@@ -81,7 +82,7 @@ class SolverProtocolModel private constructor(
         }
         
         
-        const val serializationHash = 2069028780388633863L
+        const val serializationHash = 8842173334768749161L
         
     }
     override val serializersOwner: ISerializersOwner get() = SolverProtocolModel
@@ -272,7 +273,76 @@ val IProtocol.solverProtocolModel get() = getOrCreateExtension(SolverProtocolMod
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:57]
+ * #### Generated from [SolverProtocolModel.kt:20]
+ */
+data class AdtOptions (
+    val maxRefinements: UInt,
+    val maxAdtValues: UInt,
+    val totalBudgetMs: Long
+) : IPrintable {
+    //companion
+    
+    companion object : IMarshaller<AdtOptions> {
+        override val _type: KClass<AdtOptions> = AdtOptions::class
+        
+        @Suppress("UNCHECKED_CAST")
+        override fun read(ctx: SerializationCtx, buffer: AbstractBuffer): AdtOptions  {
+            val maxRefinements = buffer.readUInt()
+            val maxAdtValues = buffer.readUInt()
+            val totalBudgetMs = buffer.readLong()
+            return AdtOptions(maxRefinements, maxAdtValues, totalBudgetMs)
+        }
+        
+        override fun write(ctx: SerializationCtx, buffer: AbstractBuffer, value: AdtOptions)  {
+            buffer.writeUInt(value.maxRefinements)
+            buffer.writeUInt(value.maxAdtValues)
+            buffer.writeLong(value.totalBudgetMs)
+        }
+        
+        
+    }
+    //fields
+    //methods
+    //initializer
+    //secondary constructor
+    //equals trait
+    override fun equals(other: Any?): Boolean  {
+        if (this === other) return true
+        if (other == null || other::class != this::class) return false
+        
+        other as AdtOptions
+        
+        if (maxRefinements != other.maxRefinements) return false
+        if (maxAdtValues != other.maxAdtValues) return false
+        if (totalBudgetMs != other.totalBudgetMs) return false
+        
+        return true
+    }
+    //hash code trait
+    override fun hashCode(): Int  {
+        var __r = 0
+        __r = __r*31 + maxRefinements.hashCode()
+        __r = __r*31 + maxAdtValues.hashCode()
+        __r = __r*31 + totalBudgetMs.hashCode()
+        return __r
+    }
+    //pretty print
+    override fun print(printer: PrettyPrinter)  {
+        printer.println("AdtOptions (")
+        printer.indent {
+            print("maxRefinements = "); maxRefinements.print(printer); println()
+            print("maxAdtValues = "); maxAdtValues.print(printer); println()
+            print("totalBudgetMs = "); totalBudgetMs.print(printer); println()
+        }
+        printer.print(")")
+    }
+    //deepClone
+    //contexts
+}
+
+
+/**
+ * #### Generated from [SolverProtocolModel.kt:64]
  */
 data class AssertParams (
     val expression: io.ksmt.KAst
@@ -329,7 +399,7 @@ data class AssertParams (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:61]
+ * #### Generated from [SolverProtocolModel.kt:68]
  */
 data class BulkAssertParams (
     val expressions: List<io.ksmt.KAst>
@@ -386,7 +456,7 @@ data class BulkAssertParams (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:69]
+ * #### Generated from [SolverProtocolModel.kt:76]
  */
 data class CheckParams (
     val timeout: Long
@@ -443,7 +513,7 @@ data class CheckParams (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:73]
+ * #### Generated from [SolverProtocolModel.kt:80]
  */
 data class CheckResult (
     val status: io.ksmt.solver.KSolverStatus
@@ -500,7 +570,7 @@ data class CheckResult (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:77]
+ * #### Generated from [SolverProtocolModel.kt:84]
  */
 data class CheckWithAssumptionsParams (
     val assumptions: List<io.ksmt.KAst>,
@@ -563,7 +633,7 @@ data class CheckWithAssumptionsParams (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:37]
+ * #### Generated from [SolverProtocolModel.kt:44]
  */
 enum class ConfigurationParamKind {
     String, 
@@ -579,7 +649,7 @@ enum class ConfigurationParamKind {
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:28]
+ * #### Generated from [SolverProtocolModel.kt:34]
  */
 enum class ContextSimplificationMode {
     SIMPLIFY, 
@@ -593,13 +663,14 @@ enum class ContextSimplificationMode {
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:20]
+ * #### Generated from [SolverProtocolModel.kt:26]
  */
 data class CreateSolverParams (
     val type: SolverType,
     val contextSimplificationMode: ContextSimplificationMode,
     val customSolverQualifiedName: String?,
-    val customSolverConfigBuilderQualifiedName: String?
+    val customSolverConfigBuilderQualifiedName: String?,
+    val adtOptions: AdtOptions
 ) : IPrintable {
     //companion
     
@@ -612,7 +683,8 @@ data class CreateSolverParams (
             val contextSimplificationMode = buffer.readEnum<ContextSimplificationMode>()
             val customSolverQualifiedName = buffer.readNullable { buffer.readString() }
             val customSolverConfigBuilderQualifiedName = buffer.readNullable { buffer.readString() }
-            return CreateSolverParams(type, contextSimplificationMode, customSolverQualifiedName, customSolverConfigBuilderQualifiedName)
+            val adtOptions = AdtOptions.read(ctx, buffer)
+            return CreateSolverParams(type, contextSimplificationMode, customSolverQualifiedName, customSolverConfigBuilderQualifiedName, adtOptions)
         }
         
         override fun write(ctx: SerializationCtx, buffer: AbstractBuffer, value: CreateSolverParams)  {
@@ -620,6 +692,7 @@ data class CreateSolverParams (
             buffer.writeEnum(value.contextSimplificationMode)
             buffer.writeNullable(value.customSolverQualifiedName) { buffer.writeString(it) }
             buffer.writeNullable(value.customSolverConfigBuilderQualifiedName) { buffer.writeString(it) }
+            AdtOptions.write(ctx, buffer, value.adtOptions)
         }
         
         
@@ -639,6 +712,7 @@ data class CreateSolverParams (
         if (contextSimplificationMode != other.contextSimplificationMode) return false
         if (customSolverQualifiedName != other.customSolverQualifiedName) return false
         if (customSolverConfigBuilderQualifiedName != other.customSolverConfigBuilderQualifiedName) return false
+        if (adtOptions != other.adtOptions) return false
         
         return true
     }
@@ -649,6 +723,7 @@ data class CreateSolverParams (
         __r = __r*31 + contextSimplificationMode.hashCode()
         __r = __r*31 + if (customSolverQualifiedName != null) customSolverQualifiedName.hashCode() else 0
         __r = __r*31 + if (customSolverConfigBuilderQualifiedName != null) customSolverConfigBuilderQualifiedName.hashCode() else 0
+        __r = __r*31 + adtOptions.hashCode()
         return __r
     }
     //pretty print
@@ -659,6 +734,7 @@ data class CreateSolverParams (
             print("contextSimplificationMode = "); contextSimplificationMode.print(printer); println()
             print("customSolverQualifiedName = "); customSolverQualifiedName.print(printer); println()
             print("customSolverConfigBuilderQualifiedName = "); customSolverConfigBuilderQualifiedName.print(printer); println()
+            print("adtOptions = "); adtOptions.print(printer); println()
         }
         printer.print(")")
     }
@@ -668,7 +744,7 @@ data class CreateSolverParams (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:96]
+ * #### Generated from [SolverProtocolModel.kt:103]
  */
 data class ModelEntry (
     val decl: io.ksmt.KAst,
@@ -743,7 +819,7 @@ data class ModelEntry (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:90]
+ * #### Generated from [SolverProtocolModel.kt:97]
  */
 data class ModelFuncInterpEntry (
     val hasVars: Boolean,
@@ -812,7 +888,7 @@ data class ModelFuncInterpEntry (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:108]
+ * #### Generated from [SolverProtocolModel.kt:115]
  */
 data class ModelResult (
     val declarations: List<io.ksmt.KAst>,
@@ -881,7 +957,7 @@ data class ModelResult (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:103]
+ * #### Generated from [SolverProtocolModel.kt:110]
  */
 data class ModelUninterpretedSortUniverse (
     val sort: io.ksmt.KAst,
@@ -944,7 +1020,7 @@ data class ModelUninterpretedSortUniverse (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:65]
+ * #### Generated from [SolverProtocolModel.kt:72]
  */
 data class PopParams (
     val levels: UInt
@@ -1001,7 +1077,7 @@ data class PopParams (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:86]
+ * #### Generated from [SolverProtocolModel.kt:93]
  */
 data class ReasonUnknownResult (
     val reasonUnknown: String
@@ -1058,7 +1134,7 @@ data class ReasonUnknownResult (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:52]
+ * #### Generated from [SolverProtocolModel.kt:59]
  */
 data class SolverConfiguration (
     val params: List<SolverConfigurationParam>,
@@ -1121,7 +1197,7 @@ data class SolverConfiguration (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:36]
+ * #### Generated from [SolverProtocolModel.kt:43]
  */
 data class SolverConfigurationParam (
     val kind: ConfigurationParamKind,
@@ -1190,7 +1266,7 @@ data class SolverConfigurationParam (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:47]
+ * #### Generated from [SolverProtocolModel.kt:54]
  */
 data class SolverConfigurationTheories (
     val quantifiersAllowed: Boolean,
@@ -1253,7 +1329,7 @@ data class SolverConfigurationTheories (
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:21]
+ * #### Generated from [SolverProtocolModel.kt:27]
  */
 enum class SolverType {
     Z3, 
@@ -1270,7 +1346,7 @@ enum class SolverType {
 
 
 /**
- * #### Generated from [SolverProtocolModel.kt:82]
+ * #### Generated from [SolverProtocolModel.kt:89]
  */
 data class UnsatCoreResult (
     val core: List<io.ksmt.KAst>

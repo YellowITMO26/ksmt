@@ -12,12 +12,14 @@ import io.ksmt.expr.transformer.KNonRecursiveTransformer
 import io.ksmt.solver.KTheory
 import io.ksmt.solver.KTheory.Array
 import io.ksmt.solver.KTheory.BV
+import io.ksmt.solver.KTheory.DT
 import io.ksmt.solver.KTheory.FP
 import io.ksmt.solver.KTheory.LIA
 import io.ksmt.solver.KTheory.LRA
 import io.ksmt.solver.KTheory.NIA
 import io.ksmt.solver.KTheory.NRA
 import io.ksmt.solver.KTheory.UF
+import io.ksmt.sort.adt.KAdtSort
 import io.ksmt.sort.KArithSort
 import io.ksmt.sort.KArray2Sort
 import io.ksmt.sort.KArray3Sort
@@ -32,6 +34,7 @@ import io.ksmt.sort.KRealSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
+import io.ksmt.sort.sortClosure
 
 class KExprTheoryRequirement(ctx: KContext) : KNonRecursiveTransformer(ctx) {
     val usedTheories = hashSetOf<KTheory>()
@@ -42,7 +45,7 @@ class KExprTheoryRequirement(ctx: KContext) : KNonRecursiveTransformer(ctx) {
     private val sortRequirementCollector = Sort2TheoryRequirement()
 
     override fun <T : KSort> transformExpr(expr: KExpr<T>): KExpr<T> {
-        expr.sort.accept(sortRequirementCollector)
+        expr.sort.sortClosure().forEach { it.accept(sortRequirementCollector) }
         return super.transformExpr(expr)
     }
 
@@ -100,26 +103,18 @@ class KExprTheoryRequirement(ctx: KContext) : KNonRecursiveTransformer(ctx) {
 
         override fun <D : KSort, R : KSort> visit(sort: KArraySort<D, R>) {
             usedTheories += Array
-            sort.range.accept(this)
-            sort.domainSorts.forEach { it.accept(this) }
         }
 
         override fun <D0 : KSort, D1 : KSort, R : KSort> visit(sort: KArray2Sort<D0, D1, R>) {
             usedTheories += Array
-            sort.range.accept(this)
-            sort.domainSorts.forEach { it.accept(this) }
         }
 
         override fun <D0 : KSort, D1 : KSort, D2 : KSort, R : KSort> visit(sort: KArray3Sort<D0, D1, D2, R>) {
             usedTheories += Array
-            sort.range.accept(this)
-            sort.domainSorts.forEach { it.accept(this) }
         }
 
         override fun <R : KSort> visit(sort: KArrayNSort<R>) {
             usedTheories += Array
-            sort.range.accept(this)
-            sort.domainSorts.forEach { it.accept(this) }
         }
 
         override fun visit(sort: KFpRoundingModeSort) {
@@ -128,6 +123,10 @@ class KExprTheoryRequirement(ctx: KContext) : KNonRecursiveTransformer(ctx) {
 
         override fun visit(sort: KUninterpretedSort) {
             usedTheories += UF
+        }
+
+        override fun visit(sort: KAdtSort) {
+            usedTheories += DT
         }
     }
 }

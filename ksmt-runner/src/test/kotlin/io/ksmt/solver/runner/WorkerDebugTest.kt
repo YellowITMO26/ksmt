@@ -8,6 +8,7 @@ import io.ksmt.runner.core.KsmtWorkerFactory
 import io.ksmt.runner.core.KsmtWorkerPool
 import io.ksmt.runner.core.RdServer
 import io.ksmt.runner.generated.models.ContextSimplificationMode
+import io.ksmt.runner.generated.models.AdtOptions
 import io.ksmt.runner.generated.models.CreateSolverParams
 import io.ksmt.runner.generated.models.SolverProtocolModel
 import io.ksmt.runner.generated.models.SolverType
@@ -27,7 +28,8 @@ class WorkerDebugTest {
                     type = SolverType.Z3,
                     contextSimplificationMode = ContextSimplificationMode.NO_SIMPLIFY,
                     customSolverQualifiedName = null,
-                    customSolverConfigBuilderQualifiedName = null
+                    customSolverConfigBuilderQualifiedName = null,
+                    adtOptions = AdtOptions(32u, 1024u, 5000)
                 )
             )
         }

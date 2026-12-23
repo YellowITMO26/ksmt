@@ -23,9 +23,11 @@ import io.ksmt.runner.serializer.AstSerializationCtx
 import io.ksmt.solver.model.KFuncInterp
 import io.ksmt.solver.model.KFuncInterpEntry
 import io.ksmt.solver.model.KFuncInterpEntryWithVars
+import io.ksmt.solver.KAdtSolverOptions
 import io.ksmt.solver.KSolver
 import io.ksmt.solver.model.KFuncInterpWithVars
 import io.ksmt.sort.KBoolSort
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 class KSolverWorkerProcess : ChildProcessBase<SolverProtocolModel>() {
@@ -57,8 +59,14 @@ class KSolverWorkerProcess : ChildProcessBase<SolverProtocolModel>() {
 
             astSerializationCtx.initCtx(ctx)
 
+            val adtOptions = KAdtSolverOptions(
+                maxRefinements = params.adtOptions.maxRefinements,
+                maxAdtValues = params.adtOptions.maxAdtValues,
+                totalBudget = if (params.adtOptions.totalBudgetMs < 0) Duration.INFINITE
+                else params.adtOptions.totalBudgetMs.milliseconds
+            )
             workerSolver = if (params.type != SolverType.Custom) {
-                params.type.createInstance(ctx)
+                params.type.createInstance(ctx, adtOptions)
             } else {
                 val solverName = params.customSolverQualifiedName
                     ?: error("Custom solver name was not provided")
@@ -130,7 +138,12 @@ class KSolverWorkerProcess : ChildProcessBase<SolverProtocolModel>() {
                     ?: error("No universe for uninterpreted sort $it")
                 ModelUninterpretedSortUniverse(sort, universe.toList())
             }
-            ModelResult(declarations, interpretations, uninterpretedSortUniverse)
+            val selectors = (model as? io.ksmt.adt.model.KAdtSelectorModel)?.selectorInterpretations().orEmpty()
+            ModelResult(
+                declarations + selectors.map { it.decl },
+                interpretations + selectors.map { serializeFunctionInterpretation(it) },
+                uninterpretedSortUniverse
+            )
         }
         unsatCore.measureExecutionForTermination {
             val core = solver.unsatCore()

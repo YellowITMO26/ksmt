@@ -15,6 +15,9 @@ import io.ksmt.runner.generated.createConfigurationBuilder
 import io.ksmt.runner.generated.models.SolverProtocolModel
 import io.ksmt.runner.generated.models.SolverType
 import io.ksmt.runner.generated.solverType
+import io.ksmt.solver.KAdtCapability
+import io.ksmt.solver.KAdtSolverOptions
+import io.ksmt.solver.KAdtSupportKind
 import io.ksmt.solver.KSolver
 import io.ksmt.solver.KSolverConfiguration
 import io.ksmt.solver.KSolverException
@@ -47,25 +50,31 @@ open class KSolverRunnerManager(
 
     fun <C : KSolverConfiguration> createSolver(
         ctx: KContext,
-        solver: KClass<out KSolver<C>>
+        solver: KClass<out KSolver<C>>,
+        adtOptions: KAdtSolverOptions = KAdtSolverOptions.Default
     ): KSolverRunner<C> {
         if (workers.lifetime.isNotAlive) {
             throw KSolverException("Solver runner manager is terminated")
         }
         val solverType = solver.solverType
+        val customSolverInfo = if (solverType == SolverType.Custom) {
+            customSolvers[solver.java.name] ?: error("Solver $solver was not registered")
+        } else {
+            null
+        }
+        val spec = KSolverRunnerSpec(solverType, customSolverInfo, adtOptions)
         if (solverType != SolverType.Custom) {
-            return KSolverRunner(this, ctx, solverType.createConfigurationBuilder(), solverType)
+            return KSolverRunner(this, ctx, solverType.createConfigurationBuilder(), spec)
         }
 
-        return createCustomSolver(ctx, solver)
+        return createCustomSolver(ctx, spec)
     }
 
     private fun <C : KSolverConfiguration> createCustomSolver(
         ctx: KContext,
-        solver: KClass<out KSolver<C>>
+        spec: KSolverRunnerSpec
     ): KSolverRunner<C> {
-        val solverInfo = customSolvers[solver.java.name]
-            ?: error("Solver $solver was not registered")
+        val solverInfo = spec.customSolverInfo ?: error("Custom solver info is missing")
 
         val configurationBuilderCreator = customSolversConfiguration.getOrPut(solverInfo) {
             createConfigConstructor(solverInfo.configurationQualifiedName)
@@ -76,70 +85,53 @@ open class KSolverRunnerManager(
             manager = this,
             ctx = ctx,
             configurationBuilder = configurationBuilderCreator as ConfigurationBuilder<C>,
-            solverType = SolverType.Custom,
-            customSolverInfo = solverInfo
+            spec = spec
         )
     }
 
-    /**
-     * Register the user-defined solver in runner and allow
-     * the custom solver to run in a separate process / portfolio.
-     *
-     * Requirements:
-     * 1. The [solver] class must have a constructor with a single parameter of type [KContext].
-     * See [io.ksmt.solver.z3.KZ3Solver] from 'ksmt-z3' as an example.
-     * 2. The [configurationBuilder] class must have a constructor with a single
-     * parameter of type [io.ksmt.solver.KSolverUniversalConfigurationBuilder].
-     * See [io.ksmt.solver.z3.KZ3SolverUniversalConfiguration] from 'ksmt-z3' as an example.
-     * */
     fun <C : KSolverConfiguration> registerSolver(
         solver: KClass<out KSolver<C>>,
-        configurationBuilder: KClass<out C>
+        configurationBuilder: KClass<out C>,
+        adtCapability: KAdtCapability? = null
     ) {
+        require(adtCapability == null || adtCapability.solver == solver) { "ADT capability solver mismatch" }
+        require(adtCapability == null || adtCapability.supportKind == KAdtSupportKind.Native) {
+            "Custom refined ADT solvers must provide native ADT handling themselves"
+        }
         val solverQualifiedName = solver.java.name
         val configBuilderQualifiedName = configurationBuilder.java.name
 
-        customSolvers[solverQualifiedName] = CustomSolverInfo(solverQualifiedName, configBuilderQualifiedName)
+        customSolvers[solverQualifiedName] = CustomSolverInfo(
+            solverQualifiedName, configBuilderQualifiedName, adtCapability
+        )
     }
 
     internal suspend fun createSolverExecutorAsync(
         ctx: KContext,
-        solverType: SolverType,
-        customSolverInfo: CustomSolverInfo?
+        spec: KSolverRunnerSpec
     ) = createSolverExecutor(
         ctx = ctx,
-        solverType = solverType,
-        customSolverInfo = customSolverInfo,
-        getWorker = {
-            workers.getOrCreateFreeWorker()
-        },
-        initSolverRunner = { type, info ->
-            initSolverAsync(type, info)
-        }
+        spec = spec,
+        getWorker = { workers.getOrCreateFreeWorker() },
+        initSolverRunner = { solverSpec -> initSolverAsync(solverSpec) }
     )
 
     internal fun createSolverExecutorSync(
         ctx: KContext,
-        solverType: SolverType,
-        customSolverInfo: CustomSolverInfo?
+        spec: KSolverRunnerSpec
     ) = createSolverExecutor(
         ctx = ctx,
-        solverType = solverType,
-        customSolverInfo = customSolverInfo,
-        getWorker = {
-            runBlocking { workers.getOrCreateFreeWorker() }
-        },
-        initSolverRunner = { type, info ->
-            initSolverSync(type, info)
-        }
+        spec = spec,
+        getWorker = { runBlocking { workers.getOrCreateFreeWorker() } },
+        initSolverRunner = { solverSpec -> initSolverSync(solverSpec) }
     )
 
+    @Suppress("LongParameterList")
     private inline fun createSolverExecutor(
         ctx: KContext,
-        solverType: SolverType,
-        customSolverInfo: CustomSolverInfo?,
+        spec: KSolverRunnerSpec,
         getWorker: () -> KsmtWorkerSession<SolverProtocolModel>,
-        initSolverRunner: KSolverRunnerExecutor.(SolverType, CustomSolverInfo?) -> Unit
+        initSolverRunner: KSolverRunnerExecutor.(KSolverRunnerSpec) -> Unit
     ): KSolverRunnerExecutor {
         val worker = try {
             getWorker()
@@ -149,13 +141,14 @@ open class KSolverRunnerManager(
         worker.astSerializationCtx.initCtx(ctx)
         worker.lifetime.onTermination { worker.astSerializationCtx.resetCtx() }
         return KSolverRunnerExecutor(hardTimeout, worker).also {
-            it.initSolverRunner(solverType, customSolverInfo)
+            it.initSolverRunner(spec)
         }
     }
 
     data class CustomSolverInfo(
         val solverQualifiedName: String,
-        val configurationQualifiedName: String
+        val configurationQualifiedName: String,
+        val adtCapability: KAdtCapability?
     )
 
     companion object {

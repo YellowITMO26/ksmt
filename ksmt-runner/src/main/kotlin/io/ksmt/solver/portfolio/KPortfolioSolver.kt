@@ -17,6 +17,7 @@ import io.ksmt.solver.KSolver
 import io.ksmt.solver.KSolverConfiguration
 import io.ksmt.solver.KSolverException
 import io.ksmt.solver.KSolverStatus
+import io.ksmt.solver.KSolverUnsupportedFeatureException
 import io.ksmt.solver.async.KAsyncSolver
 import io.ksmt.solver.runner.KSolverRunner
 import io.ksmt.sort.KBoolSort
@@ -307,6 +308,9 @@ class KPortfolioSolver(
                     }
 
                     operationCompletion.complete(Unit)
+                } catch (ex: KSolverUnsupportedFeatureException) {
+                    operationCompletion.completeExceptionally(ex)
+                    results.offer(Result.failure(ex))
                 } catch (ex: Throwable) {
                     // Solver has incorrect state now. Remove it from portfolio
                     removeSolverFromPortfolio(solverId)
@@ -348,7 +352,10 @@ class KPortfolioSolver(
                 .onSuccess { successResult ->
                     return successResult
                 }
-                .onFailure { ex -> exceptions.add(ex) }
+                .onFailure { ex ->
+                    if (ex is KSolverUnsupportedFeatureException) throw ex
+                    exceptions.add(ex)
+                }
         }
         throw KSolverException("Portfolio solver failed").also { ex ->
             exceptions.forEach { ex.addSuppressed(it) }

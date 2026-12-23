@@ -27,7 +27,6 @@ import io.ksmt.runner.generated.models.PopParams
 import io.ksmt.runner.generated.models.ReasonUnknownResult
 import io.ksmt.runner.generated.models.SolverConfiguration
 import io.ksmt.runner.generated.models.SolverProtocolModel
-import io.ksmt.runner.generated.models.SolverType
 import io.ksmt.runner.generated.models.UnsatCoreResult
 import io.ksmt.solver.KModel
 import io.ksmt.solver.KSolverException
@@ -41,7 +40,6 @@ import io.ksmt.solver.model.KFuncInterpEntryWithVars
 import io.ksmt.solver.model.KFuncInterpVarsFree
 import io.ksmt.solver.model.KFuncInterpWithVars
 import io.ksmt.solver.model.KModelImpl
-import io.ksmt.solver.runner.KSolverRunnerManager.CustomSolverInfo
 import io.ksmt.sort.KBoolSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KUninterpretedSort
@@ -268,7 +266,12 @@ class KSolverRunnerExecutor(
             { entry -> entry.sort as KUninterpretedSort },
             { entry -> entry.universe.mapTo(hashSetOf()) { it as KUninterpretedSortValue } }
         )
-        return KModelImpl(worker.astSerializationCtx.ctx, interpretations.toMap(), uninterpretedSortUniverse)
+        val ctx = worker.astSerializationCtx.ctx
+        return object : KModelImpl(ctx, interpretations.toMap(), uninterpretedSortUniverse) {
+            override val declarations = super.declarations.filterNotTo(hashSetOf()) {
+                it is io.ksmt.decl.KAdtSelectorDecl<*>
+            }
+        }
     }
 
     private fun deserializeFunctionInterpretation(interp: ModelEntry): KFuncInterp<*> {
@@ -357,45 +360,50 @@ class KSolverRunnerExecutor(
         query()
     }
 
-    fun initSolverSync(solverType: SolverType, customSolverInfo: CustomSolverInfo?) =
-        initSolver(solverType, customSolverInfo) { params ->
+    internal fun initSolverSync(spec: KSolverRunnerSpec) =
+        initSolver(spec) { params ->
             queryWithTimeoutAndExceptionHandlingSync {
                 initSolver.querySync(params)
             }
         }
 
-    internal suspend fun initSolverAsync(solverType: SolverType, customSolverInfo: CustomSolverInfo?) =
-        initSolver(solverType, customSolverInfo) { params ->
+    internal suspend fun initSolverAsync(spec: KSolverRunnerSpec) =
+        initSolver(spec) { params ->
             queryWithTimeoutAndExceptionHandlingAsync {
                 initSolver.queryAsync(params)
             }
         }
 
     private inline fun initSolver(
-        solverType: SolverType,
-        customSolverInfo: CustomSolverInfo?,
+        spec: KSolverRunnerSpec,
         query: (CreateSolverParams) -> Unit
     ) {
         ensureActive()
 
-        val params = serializeSolverInitParams(solverType, customSolverInfo)
+        val params = serializeSolverInitParams(spec)
         query(params)
     }
 
-    private fun serializeSolverInitParams(
-        solverType: SolverType,
-        customSolverInfo: CustomSolverInfo?
-    ): CreateSolverParams {
+    private fun serializeSolverInitParams(spec: KSolverRunnerSpec): CreateSolverParams {
         val simplificationMode = when (worker.astSerializationCtx.ctx.simplificationMode) {
             KContext.SimplificationMode.SIMPLIFY -> ContextSimplificationMode.SIMPLIFY
             KContext.SimplificationMode.NO_SIMPLIFY -> ContextSimplificationMode.NO_SIMPLIFY
         }
 
         return CreateSolverParams(
-            type = solverType,
+            type = spec.solverType,
             contextSimplificationMode = simplificationMode,
-            customSolverQualifiedName = customSolverInfo?.solverQualifiedName,
-            customSolverConfigBuilderQualifiedName = customSolverInfo?.configurationQualifiedName
+            customSolverQualifiedName = spec.customSolverInfo?.solverQualifiedName,
+            customSolverConfigBuilderQualifiedName = spec.customSolverInfo?.configurationQualifiedName,
+            adtOptions = io.ksmt.runner.generated.models.AdtOptions(
+                maxRefinements = spec.adtOptions.maxRefinements,
+                maxAdtValues = spec.adtOptions.maxAdtValues,
+                totalBudgetMs = if (spec.adtOptions.totalBudget.isInfinite()) {
+                    -1
+                } else {
+                    spec.adtOptions.totalBudget.inWholeMilliseconds
+                }
+            )
         )
     }
 

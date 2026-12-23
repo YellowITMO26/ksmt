@@ -17,6 +17,12 @@ object SolverProtocolModel : Ext(SolverProtocolRoot) {
     private val kastType = kastType()
     private val statusType = solverStatusType()
 
+    private val adtOptions = structdef {
+        field("maxRefinements", PredefinedType.uint)
+        field("maxAdtValues", PredefinedType.uint)
+        field("totalBudgetMs", PredefinedType.long)
+    }
+
     private val createSolverParams = structdef {
         field("type", enum("SolverType") {
             +"Z3"
@@ -31,6 +37,7 @@ object SolverProtocolModel : Ext(SolverProtocolRoot) {
         })
         field("customSolverQualifiedName", PredefinedType.string.nullable)
         field("customSolverConfigBuilderQualifiedName", PredefinedType.string.nullable)
+        field("adtOptions", adtOptions)
     }
 
     private val solverConfigurationParam = structdef {

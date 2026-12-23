@@ -58,9 +58,11 @@ You can also use SMT solvers across multiple theories:
 | Arrays                  | :heavy_check_mark: | :heavy_check_mark: |   :heavy_check_mark:    | :heavy_check_mark: |
 | IEEE Floats             | :heavy_check_mark: | :heavy_check_mark: | :heavy_check_mark: [^1] | :heavy_check_mark: |
 | Uninterpreted Functions | :heavy_check_mark: | :heavy_check_mark: |   :heavy_check_mark:    | :heavy_check_mark: |
+| Algebraic datatypes     | :heavy_check_mark: | :heavy_check_mark: [^2] | :heavy_check_mark: [^2] | :heavy_check_mark: |
 | Arithmetic              | :heavy_check_mark: |                    |   :heavy_check_mark:    | :heavy_check_mark: |
 
 [^1]: IEEE Floats are supported in Yices2 using ksmt-symfpu 
+[^2]: Algebraic datatypes are supported in Yices2 and Bitwuzla using ksmt-adt
 
 ### Solver-agnostic formula representation
 
