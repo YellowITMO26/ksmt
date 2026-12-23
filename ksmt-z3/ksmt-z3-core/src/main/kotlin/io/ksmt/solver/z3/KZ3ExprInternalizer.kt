@@ -141,6 +141,20 @@ import io.ksmt.expr.KQuantifier
 import io.ksmt.expr.KRealNumExpr
 import io.ksmt.expr.KRealToFpExpr
 import io.ksmt.expr.KRemIntExpr
+import io.ksmt.expr.KSeqAtExpr
+import io.ksmt.expr.KSeqConcatExpr
+import io.ksmt.expr.KSeqContainsExpr
+import io.ksmt.expr.KSeqEmptyExpr
+import io.ksmt.expr.KSeqExtractExpr
+import io.ksmt.expr.KSeqIndexOfExpr
+import io.ksmt.expr.KSeqLengthExpr
+import io.ksmt.expr.KSeqNthExpr
+import io.ksmt.expr.KSeqPrefixOfExpr
+import io.ksmt.expr.KSeqReplaceAllExpr
+import io.ksmt.expr.KSeqReplaceExpr
+import io.ksmt.expr.KSeqSuffixOfExpr
+import io.ksmt.expr.KSeqUnitExpr
+import io.ksmt.expr.KSeqValue
 import io.ksmt.expr.KSubArithExpr
 import io.ksmt.expr.KToIntRealExpr
 import io.ksmt.expr.KToRealIntExpr
@@ -164,10 +178,13 @@ import io.ksmt.sort.KFp32Sort
 import io.ksmt.sort.KFp64Sort
 import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
+import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KUninterpretedSort
 
+@Suppress("LargeClass")
 open class KZ3ExprInternalizer(
     val ctx: KContext,
     private val z3InternCtx: KZ3Context
@@ -883,6 +900,87 @@ open class KZ3ExprInternalizer(
             }
         }
     }
+
+    override fun <E : KSort> transform(expr: KSeqEmptyExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transform { Native.mkSeqEmpty(nCtx, sort.internalizeSort()) }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqUnitExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        // Z3 infers the sequence sort from the element without visiting KSeqSort.
+        sortInternalizer.ensureSequencesAllowed()
+        transform(element, Native::mkSeqUnit)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqConcatExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transformArray(args) { args -> mkSeqConcat(args) }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqLengthExpr<E>): KExpr<KIntSort> = with(expr) {
+        transform(arg, Native::mkSeqLength)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqExtractExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transform(arg, offset, length, Native::mkSeqExtract)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqAtExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transform(arg, index, Native::mkSeqAt)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqNthExpr<E>): KExpr<E> = with(expr) {
+        transform(arg, index, Native::mkSeqNth)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqContainsExpr<E>): KExpr<KBoolSort> = with(expr) {
+        transform(arg, subsequence, Native::mkSeqContains)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqPrefixOfExpr<E>): KExpr<KBoolSort> = with(expr) {
+        transform(prefix, arg, Native::mkSeqPrefix)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqSuffixOfExpr<E>): KExpr<KBoolSort> = with(expr) {
+        transform(suffix, arg, Native::mkSeqSuffix)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqIndexOfExpr<E>): KExpr<KIntSort> = with(expr) {
+        transform(arg, subsequence, start, Native::mkSeqIndex)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqReplaceExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transform(arg, pattern, replacement, Native::mkSeqReplace)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqReplaceAllExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transform(arg, pattern, replacement, Native::mkSeqReplaceAll)
+    }
+
+    /**
+     * Sequence value is internalized as an empty sequence, a unit or a concatenation of units.
+     * */
+    override fun <E : KSort> transform(expr: KSeqValue<E>): KExpr<KSeqSort<E>> = with(expr) {
+        // Nonempty values also build units directly.
+        sortInternalizer.ensureSequencesAllowed()
+        transformArray(elements) { elements ->
+            when (elements.size) {
+                0 -> Native.mkSeqEmpty(nCtx, sort.internalizeSort())
+                1 -> Native.mkSeqUnit(nCtx, elements.single())
+                else -> mkSeqConcatOfUnits(elements)
+            }
+        }
+    }
+
+    private fun mkSeqConcatOfUnits(elements: LongArray): Long {
+        val units = LongArray(elements.size) {
+            z3InternCtx.temporaryAst(Native.mkSeqUnit(nCtx, elements[it]))
+        }
+        return Native.mkSeqConcat(nCtx, units.size, units).also {
+            units.forEach { unit -> z3InternCtx.releaseTemporaryAst(unit) }
+        }
+    }
+
+    private fun mkSeqConcat(args: LongArray): Long =
+        if (args.size == 1) args.single() else Native.mkSeqConcat(nCtx, args.size, args)
 
     private fun uniqueValueDescriptorSort(): KSort = when (z3InternCtx.uninterpretedValueDescriptor) {
         KZ3UninterpretedValueDescriptor.INT -> ctx.intSort

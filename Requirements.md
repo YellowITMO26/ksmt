@@ -23,7 +23,7 @@
 | [Quantifier elimination](#quantifier-elimination)                                | TODO           |
 | [Interpolation](#interpolation)                                                  | TODO           |
 | [Model based projection](#model-based-projection)                                | TODO           |
-| [Support more theories](#support-more-theories)                                  | TODO           |
+| [Support more theories](#support-more-theories)                                  | Done partially |
 | [Solver proofs](#solver-proofs)                                                  | TODO           |
 | [SymFpu](#symfpu)                                                                | Done           |
 | ...                                                                              | -              |
@@ -69,6 +69,8 @@ KSMT expression system supports following theories and their combinations:
 5. [**Arrays**](https://smtlib.cs.uiowa.edu/theories-ArraysEx.shtml).
 6. [**UF**](https://smtlib.cs.uiowa.edu/logics-all.shtml#QF_UF). Uninterpreted functions and sorts.
 7. **Quantifiers**. Existential and universal quantifiers.
+8. [**Sequences**](https://cvc5.github.io/docs/cvc5-1.0.2/theories/sequences.html). Finite sequences over any element sort
+   (supported by Z3 and cvc5, see [Sequences](docs/advanced-usage.md#sequences)).
 
 ### SMT-LIB2 parser
 
@@ -285,8 +287,11 @@ solver provided implementation (e.g. Z3).
 
 Add support for the following theories:
 1. [**Strings**](http://smtlib.cs.uiowa.edu/theories-UnicodeStrings.shtml). Operations over string terms.
+   Strings will be a separate sort, not a sequence of characters
+   (see [ADR-0001](docs/adr/0001-strings-separate-from-sequences.md)).
 2. [**Datatypes**](https://cvc5.github.io/docs/cvc5-1.0.2/theories/datatypes.html). Algebraic data types.
-3. [**Sequences**](https://cvc5.github.io/docs/cvc5-1.0.2/theories/sequences.html). Sequences of known length.
+3. ~~[**Sequences**](https://cvc5.github.io/docs/cvc5-1.0.2/theories/sequences.html)~~. Done: see
+   [Basic theories support](#basic-theories-support).
 
 Some solvers provide native support for theories above, e.g. Z3 and CVC5.
 

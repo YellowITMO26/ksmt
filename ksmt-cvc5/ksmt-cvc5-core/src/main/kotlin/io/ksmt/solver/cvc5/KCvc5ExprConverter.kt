@@ -14,6 +14,10 @@ import io.ksmt.expr.KBitVecValue
 import io.ksmt.expr.KExpr
 import io.ksmt.expr.KFpRoundingMode
 import io.ksmt.expr.KInterpretedValue
+import io.ksmt.expr.KUninterpretedSortValue
+import io.ksmt.expr.rewrite.simplify.simplifySeqConcat
+import io.ksmt.expr.rewrite.simplify.simplifySeqOfElements
+import io.ksmt.expr.rewrite.simplify.simplifySeqUnit
 import io.ksmt.solver.KSolverUnsupportedFeatureException
 import io.ksmt.solver.util.KExprConverterBase
 import io.ksmt.solver.util.ExprConversionResult
@@ -30,9 +34,12 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.utils.asExpr
 import io.ksmt.utils.uncheckedCast
+
+private typealias SeqExpr = KExpr<KSeqSort<KSort>>
 
 @Suppress("LargeClass")
 open class KCvc5ExprConverter(
@@ -85,10 +92,7 @@ open class KCvc5ExprConverter(
             Kind.CONSTANT -> convert { expr.convertDecl<KSort>().apply(emptyList()) }
             Kind.UNINTERPRETED_SORT_VALUE -> convert {
                 model ?: error("Uninterpreted value without model")
-                model.resolveUninterpretedSortValue(tm.termSort(expr).convertSort(), expr).also {
-                    // Save here to skip save to the global cache
-                    converterLocalCache.putIfAbsent(expr, it)
-                }
+                resolveModelUninterpretedSortValue(model, expr)
             }
 
             // equality, cmp, ite
@@ -529,21 +533,39 @@ open class KCvc5ExprConverter(
                 "currently ksmt does not support regular expressions"
             )
 
-            Kind.SEQ_CONCAT,
-            Kind.SEQ_LENGTH,
-            Kind.SEQ_EXTRACT,
+            Kind.CONST_SEQUENCE -> convertNativeConstSequenceExpr(expr)
+            Kind.SEQ_UNIT -> expr.convert { element: KExpr<KSort> -> simplifySeqUnit(element) }
+            Kind.SEQ_CONCAT -> expr.convertList { args: List<SeqExpr> -> simplifySeqConcat(args) }
+            Kind.SEQ_LENGTH -> expr.convert { arg: SeqExpr -> mkSeqLength(arg) }
+            Kind.SEQ_EXTRACT ->
+                expr.convert { arg: SeqExpr, offset: KExpr<KIntSort>, length: KExpr<KIntSort> ->
+                    mkSeqExtract(arg, offset, length)
+                }
+            Kind.SEQ_AT -> expr.convert { arg: SeqExpr, index: KExpr<KIntSort> -> mkSeqAt(arg, index) }
+            Kind.SEQ_NTH -> convertNativeSeqNthExpr(expr)
+
+            Kind.SEQ_CONTAINS ->
+                expr.convert { arg: SeqExpr, subsequence: SeqExpr ->
+                    mkSeqContains(arg, subsequence)
+                }
+            Kind.SEQ_PREFIX -> expr.convert { prefix: SeqExpr, arg: SeqExpr -> mkSeqPrefixOf(prefix, arg) }
+            Kind.SEQ_SUFFIX -> expr.convert { suffix: SeqExpr, arg: SeqExpr -> mkSeqSuffixOf(suffix, arg) }
+
+            Kind.SEQ_INDEXOF ->
+                expr.convert { arg: SeqExpr, subsequence: SeqExpr, start: KExpr<KIntSort> ->
+                    mkSeqIndexOf(arg, subsequence, start)
+                }
+            Kind.SEQ_REPLACE ->
+                expr.convert { arg: SeqExpr, pattern: SeqExpr, replacement: SeqExpr ->
+                    mkSeqReplace(arg, pattern, replacement)
+                }
+            Kind.SEQ_REPLACE_ALL ->
+                expr.convert { arg: SeqExpr, pattern: SeqExpr, replacement: SeqExpr ->
+                    mkSeqReplaceAll(arg, pattern, replacement)
+                }
+
             Kind.SEQ_UPDATE,
-            Kind.SEQ_AT,
-            Kind.SEQ_CONTAINS,
-            Kind.SEQ_INDEXOF,
-            Kind.SEQ_REPLACE,
-            Kind.SEQ_REPLACE_ALL,
-            Kind.SEQ_REV,
-            Kind.SEQ_PREFIX,
-            Kind.SEQ_SUFFIX,
-            Kind.CONST_SEQUENCE,
-            Kind.SEQ_UNIT,
-            Kind.SEQ_NTH -> throw KSolverUnsupportedFeatureException("currently ksmt does not support sequences")
+            Kind.SEQ_REV -> throw KSolverUnsupportedFeatureException("${expr.kind} is not supported")
 
             Kind.CONST_FINITE_FIELD,
             Kind.FINITE_FIELD_NEG,
@@ -851,10 +873,53 @@ open class KCvc5ExprConverter(
             )
             sort.isUninterpretedSort -> mkUninterpretedSort(sort.symbol)
             sort.isRoundingMode -> mkFpRoundingModeSort()
+            sort.isSequence -> mkSeqSort(tm.sortOp(sort) { sequenceElementSort }.convertSort())
 
             else -> throw KSolverUnsupportedFeatureException("Sort $sort is not supported now")
         }
     }
+
+    /**
+     * cvc5 CONST_SEQUENCE is converted into a sequence value when all elements are values.
+     * */
+    private fun convertNativeConstSequenceExpr(expr: Term): ExprConversionResult {
+        val elements = expr.sequenceValue.map { tm.registerPointer(it) }.toTypedArray()
+        return expr.convertList(elements) { converted: List<KExpr<KSort>> ->
+            ctx.simplifySeqOfElements(tm.termSort(expr).convertSort(), converted)
+        }
+    }
+
+    /**
+     * For an uninterpreted element sort, cvc5 model values may contain an out-of-bounds element
+     * `(seq.nth (as seq.empty (Seq U)) -1)` instead of an uninterpreted sort value.
+     * In a model, such a ground application is resolved to the uninterpreted sort value cvc5 assigns to it,
+     * so that the enclosing sequence folds into a sequence value.
+     * */
+    private fun convertNativeSeqNthExpr(expr: Term): ExprConversionResult {
+        if (model != null && tm.termSort(expr).isUninterpretedSort && expr.isGroundSeqNth()) {
+            val modelValue = tm.registerPointer(solver.getValue(expr))
+            if (modelValue.kind == Kind.UNINTERPRETED_SORT_VALUE) {
+                return convert { resolveModelUninterpretedSortValue(model, expr, modelValue) }
+            }
+        }
+        return expr.convert { arg: SeqExpr, index: KExpr<KIntSort> -> ctx.mkSeqNth(arg, index) }
+    }
+
+    private fun Term.isGroundSeqNth(): Boolean =
+        tm.termChild(this, 0).kind == Kind.CONST_SEQUENCE && tm.termChild(this, 1).kind == Kind.CONST_INTEGER
+
+    /**
+     * Uninterpreted sort values are model specific:
+     * save [expr] conversion to the local cache to skip save to the global cache.
+     * */
+    private fun resolveModelUninterpretedSortValue(
+        model: KCvc5Model,
+        expr: Term,
+        modelValue: Term = expr
+    ): KUninterpretedSortValue =
+        model.resolveUninterpretedSortValue(tm.termSort(expr).convertSort(), modelValue).also {
+            converterLocalCache.putIfAbsent(expr, it)
+        }
 
     private fun convertArrayDomainSort(sort: Sort): List<KSort> = if (sort.isTuple) {
         sort.tupleSorts.map { tm.registerPointer(it).convertSort() }

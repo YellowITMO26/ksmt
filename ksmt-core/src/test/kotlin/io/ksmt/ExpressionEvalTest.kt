@@ -154,12 +154,12 @@ open class ExpressionEvalTest {
                 val expectedValue = it.solverValue
                 val simplifierValueValue = evalExpr(it.unsimplifiedExpr)
 
-                assertEquals(expectedValue, it.simplifiedExpr) { it.printArgs() }
-                assertEquals(expectedValue, simplifierValueValue) { it.printArgs() }
+                assertEqualsLazy(expectedValue, it.simplifiedExpr) { it.printArgs() }
+                assertEqualsLazy(expectedValue, simplifierValueValue) { it.printArgs() }
 
                 val decl = (expectedValue as KApp<*, *>).decl
                 val declValue = decl.apply(emptyList())
-                assertEquals(expectedValue, declValue) { it.printArgs() }
+                assertEqualsLazy(expectedValue, declValue) { it.printArgs() }
             }
 
             testCases.clear()
@@ -192,7 +192,7 @@ open class ExpressionEvalTest {
     }
 }
 
-private fun assertEquals(expected: Any?, actual: Any?, lazyMessage: () -> String) {
+private fun assertEqualsLazy(expected: Any?, actual: Any?, lazyMessage: () -> String) {
     asserter.assertTrue(
         lazyMessage = {
             val message = lazyMessage()

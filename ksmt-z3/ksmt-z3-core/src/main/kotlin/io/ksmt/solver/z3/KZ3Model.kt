@@ -2,6 +2,7 @@ package io.ksmt.solver.z3
 
 import com.microsoft.z3.Model
 import com.microsoft.z3.Native
+import com.microsoft.z3.enumerations.Z3_decl_kind
 import com.microsoft.z3.evalNative
 import com.microsoft.z3.getConstInterp
 import com.microsoft.z3.getFuncInterp
@@ -50,10 +51,22 @@ open class KZ3Model(
              * In a case of uninterpreted sort values, we introduce
              * special `interpreter` functions which are internal and
              * must not appear in a user models.
+             *
+             * Z3 also keeps interpretations of its own sequence functions in a model,
+             * e.g. `seq.nth_u` holds values of out-of-bounds `seq.nth` applications,
+             * which stay unevaluated in ksmt.
              * */
-            if (z3Ctx.isInternalFuncDecl(it)) null else it.convertDecl<KSort>()
+            if (z3Ctx.isInternalFuncDecl(it) || isZ3InternalSeqDecl(it)) null else it.convertDecl<KSort>()
         }
     }
+
+    /**
+     * Other internal functions must stay in a model,
+     * e.g. `/0`, `div0` and `mod0` hold the values chosen for division by zero.
+     * */
+    private fun isZ3InternalSeqDecl(decl: Long): Boolean =
+        Native.getDeclKind(z3Ctx.nCtx, decl) == Z3_decl_kind.Z3_OP_INTERNAL.toInt()
+                && converter.convertNativeSymbol(Native.getDeclName(z3Ctx.nCtx, decl)).startsWith("seq.")
 
     override val uninterpretedSorts: Set<KUninterpretedSort> by lazy {
         model.getNativeSorts().convertToSet { it.convertSort() as KUninterpretedSort }

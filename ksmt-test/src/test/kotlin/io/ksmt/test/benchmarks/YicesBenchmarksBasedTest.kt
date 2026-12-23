@@ -31,7 +31,8 @@ class YicesBenchmarksBasedTest : BenchmarksBasedTest() {
 
     companion object {
         @JvmStatic
-        fun yicesTestData() = testData { skipUnsupportedTheories(it) && skipBadTestCases(it) }
+        // Sequence benchmarks run to check that Yices rejects them as unsupported
+        fun yicesTestData() = testData { isSeqBenchmark(it) || (skipUnsupportedTheories(it) && skipBadTestCases(it)) }
 
         private fun skipUnsupportedTheories(name: String): Boolean =
             "QF" in name && "FP" !in name && "N" !in name

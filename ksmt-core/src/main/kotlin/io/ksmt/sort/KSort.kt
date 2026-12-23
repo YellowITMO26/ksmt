@@ -284,3 +284,27 @@ class KFpRoundingModeSort(ctx: KContext) : KSort(ctx) {
     override fun equals(other: Any?): Boolean =
         this === other || other is KFpRoundingModeSort
 }
+
+/**
+ * Sequence sort (Seq [elementSort]).
+ *
+ * A sequence is a finite, ordered collection of terms of the [elementSort].
+ * Any sort can be used as an element sort, including other sequences.
+ * */
+class KSeqSort<E : KSort> internal constructor(
+    ctx: KContext,
+    val elementSort: E
+) : KSort(ctx) {
+    override fun <T> accept(visitor: KSortVisitor<T>): T = visitor.visit(this)
+
+    override fun print(builder: StringBuilder): Unit = with(builder) {
+        append("(Seq ")
+        elementSort.print(this)
+        append(')')
+    }
+
+    override fun hashCode(): Int = hash(javaClass, elementSort)
+
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is KSeqSort<*> && elementSort == other.elementSort)
+}

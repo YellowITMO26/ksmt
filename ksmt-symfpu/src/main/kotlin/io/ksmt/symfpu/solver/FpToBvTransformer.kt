@@ -55,6 +55,9 @@ import io.ksmt.expr.KFpValue
 import io.ksmt.expr.KFunctionApp
 import io.ksmt.expr.KIteExpr
 import io.ksmt.expr.KRealToFpExpr
+import io.ksmt.expr.KSeqEmptyExpr
+import io.ksmt.expr.KSeqUnitExpr
+import io.ksmt.expr.KSeqValue
 import io.ksmt.expr.KUniversalQuantifier
 import io.ksmt.expr.transformer.KNonRecursiveTransformer
 import io.ksmt.solver.KSolverUnsupportedFeatureException
@@ -69,6 +72,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
@@ -523,6 +527,27 @@ class FpToBvTransformer(ctx: KContext, private val packedBvOptimization: Boolean
             ctx.mkArrayConst(sort.uncheckedCast(), packToBvIfUnpacked(value))
         }
 
+    // Sequences of fp values are not supported. Apart from declarations, they are created only by these expressions
+    override fun <E : KSort> transform(expr: KSeqEmptyExpr<E>): KExpr<KSeqSort<E>> {
+        ensureNoFpElements(expr.sort)
+        return super.transform(expr)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqUnitExpr<E>): KExpr<KSeqSort<E>> {
+        ensureNoFpElements(expr.sort)
+        return super.transform(expr)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqValue<E>): KExpr<KSeqSort<E>> {
+        ensureNoFpElements(expr.sort)
+        return super.transform(expr)
+    }
+
+    private fun ensureNoFpElements(sort: KSeqSort<*>) {
+        // The detector throws on sequences of fp values
+        sortContainsFP(sort)
+    }
+
     private fun <T : KSort> transformDecl(decl: KDecl<T>): KDecl<T> = with(ctx) {
         when {
             !declContainsFp(decl) -> decl
@@ -596,6 +621,13 @@ class FpToBvTransformer(ctx: KContext, private val packedBvOptimization: Boolean
         override fun visit(sort: KIntSort): Boolean = false
         override fun visit(sort: KRealSort): Boolean = false
         override fun <S : KBvSort> visit(sort: S): Boolean = false
+
+        override fun <E : KSort> visit(sort: KSeqSort<E>): Boolean {
+            if (sort.elementSort.accept(this)) {
+                throw KSolverUnsupportedFeatureException("Sequences of floating-point values are not supported")
+            }
+            return false
+        }
     }
 
     private class FpSortRewriter(val ctx: KContext) : KSortVisitor<KSort> {
@@ -637,5 +669,6 @@ class FpToBvTransformer(ctx: KContext, private val packedBvOptimization: Boolean
         override fun visit(sort: KIntSort): KSort = sort
         override fun visit(sort: KRealSort): KSort = sort
         override fun <S : KBvSort> visit(sort: S): KSort = sort
+        override fun <E : KSort> visit(sort: KSeqSort<E>): KSort = ctx.mkSeqSort(sort.elementSort.accept(this))
     }
 }

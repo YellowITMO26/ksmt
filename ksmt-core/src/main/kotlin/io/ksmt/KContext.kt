@@ -136,6 +136,20 @@ import io.ksmt.decl.KRealIsIntDecl
 import io.ksmt.decl.KRealNumDecl
 import io.ksmt.decl.KRealToFpDecl
 import io.ksmt.decl.KRealToIntDecl
+import io.ksmt.decl.KSeqAtDecl
+import io.ksmt.decl.KSeqConcatDecl
+import io.ksmt.decl.KSeqContainsDecl
+import io.ksmt.decl.KSeqEmptyDecl
+import io.ksmt.decl.KSeqExtractDecl
+import io.ksmt.decl.KSeqIndexOfDecl
+import io.ksmt.decl.KSeqLengthDecl
+import io.ksmt.decl.KSeqNthDecl
+import io.ksmt.decl.KSeqPrefixOfDecl
+import io.ksmt.decl.KSeqReplaceAllDecl
+import io.ksmt.decl.KSeqReplaceDecl
+import io.ksmt.decl.KSeqSuffixOfDecl
+import io.ksmt.decl.KSeqUnitDecl
+import io.ksmt.decl.KSeqValueDecl
 import io.ksmt.decl.KSignExtDecl
 import io.ksmt.decl.KTrueDecl
 import io.ksmt.decl.KUninterpretedConstDecl
@@ -271,6 +285,7 @@ import io.ksmt.expr.KInt32NumExpr
 import io.ksmt.expr.KInt64NumExpr
 import io.ksmt.expr.KIntBigNumExpr
 import io.ksmt.expr.KIntNumExpr
+import io.ksmt.expr.KInterpretedValue
 import io.ksmt.expr.KIsIntRealExpr
 import io.ksmt.expr.KIteExpr
 import io.ksmt.expr.KLeArithExpr
@@ -285,6 +300,20 @@ import io.ksmt.expr.KPowerArithExpr
 import io.ksmt.expr.KRealNumExpr
 import io.ksmt.expr.KRealToFpExpr
 import io.ksmt.expr.KRemIntExpr
+import io.ksmt.expr.KSeqAtExpr
+import io.ksmt.expr.KSeqConcatExpr
+import io.ksmt.expr.KSeqContainsExpr
+import io.ksmt.expr.KSeqEmptyExpr
+import io.ksmt.expr.KSeqExtractExpr
+import io.ksmt.expr.KSeqIndexOfExpr
+import io.ksmt.expr.KSeqLengthExpr
+import io.ksmt.expr.KSeqNthExpr
+import io.ksmt.expr.KSeqPrefixOfExpr
+import io.ksmt.expr.KSeqReplaceAllExpr
+import io.ksmt.expr.KSeqReplaceExpr
+import io.ksmt.expr.KSeqSuffixOfExpr
+import io.ksmt.expr.KSeqUnitExpr
+import io.ksmt.expr.KSeqValue
 import io.ksmt.expr.KSubArithExpr
 import io.ksmt.expr.KToIntRealExpr
 import io.ksmt.expr.KToRealIntExpr
@@ -398,6 +427,19 @@ import io.ksmt.expr.rewrite.simplify.simplifyOr
 import io.ksmt.expr.rewrite.simplify.simplifyRealIsInt
 import io.ksmt.expr.rewrite.simplify.simplifyRealToFpExpr
 import io.ksmt.expr.rewrite.simplify.simplifyRealToInt
+import io.ksmt.expr.rewrite.simplify.simplifySeqAt
+import io.ksmt.expr.rewrite.simplify.simplifySeqConcat
+import io.ksmt.expr.rewrite.simplify.simplifySeqContains
+import io.ksmt.expr.rewrite.simplify.simplifySeqEmpty
+import io.ksmt.expr.rewrite.simplify.simplifySeqExtract
+import io.ksmt.expr.rewrite.simplify.simplifySeqIndexOf
+import io.ksmt.expr.rewrite.simplify.simplifySeqLength
+import io.ksmt.expr.rewrite.simplify.simplifySeqNth
+import io.ksmt.expr.rewrite.simplify.simplifySeqPrefixOf
+import io.ksmt.expr.rewrite.simplify.simplifySeqReplace
+import io.ksmt.expr.rewrite.simplify.simplifySeqReplaceAll
+import io.ksmt.expr.rewrite.simplify.simplifySeqSuffixOf
+import io.ksmt.expr.rewrite.simplify.simplifySeqUnit
 import io.ksmt.expr.rewrite.simplify.simplifyXor
 import io.ksmt.sort.KArithSort
 import io.ksmt.sort.KArray2Sort
@@ -422,9 +464,12 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
+import io.ksmt.utils.ArithUtils.numericValue
+import io.ksmt.utils.ArithUtils.toRealValue
 import io.ksmt.utils.DefaultValueSampler
 import io.ksmt.utils.FpUtils.biasFpExponent
 import io.ksmt.utils.FpUtils.fpInfExponentBiased
@@ -571,6 +616,21 @@ open class KContext(
 
             val sort = KArrayNSort(this, domain, range)
             (arrayNSortCache.putIfAbsent(sort, sort) ?: sort).uncheckedCast()
+        }
+
+    private val seqSortCache = mkCache<KSeqSort<*>, KSeqSort<*>>(operationMode)
+
+    /**
+     * Create a sequence sort (Seq [elementSort]).
+     *
+     * Any sort can be used as an element sort, including sequence sorts.
+     * The element sort is not validated: unsupported element sorts are reported by the solver.
+     * */
+    fun <E : KSort> mkSeqSort(elementSort: E): KSeqSort<E> =
+        ensureContextActive {
+            ensureContextMatch(elementSort)
+            val sort = KSeqSort(this, elementSort)
+            (seqSortCache.putIfAbsent(sort, sort) ?: sort).uncheckedCast()
         }
 
     private val intSortCache by lazy {
@@ -4287,6 +4347,327 @@ open class KContext(
             KUninterpretedSortValue(this, sort, valueIdx)
         }
 
+    // sequences
+    private val seqEmptyCache = mkAstInterner<KSeqEmptyExpr<out KSort>>()
+
+    /**
+     * Create an empty sequence of the [sort] (as seq.empty [sort]).
+     * */
+    open fun <E : KSort> mkSeqEmpty(sort: KSeqSort<E>): KExpr<KSeqSort<E>> =
+        mkSimplified(sort, KContext::simplifySeqEmpty, ::mkSeqEmptyNoSimplify)
+
+    /**
+     * Create an empty sequence of the [sort] (as seq.empty [sort]).
+     * */
+    open fun <E : KSort> mkSeqEmptyNoSimplify(sort: KSeqSort<E>): KSeqEmptyExpr<E> =
+        seqEmptyCache.createIfContextActive {
+            ensureContextMatch(sort)
+            KSeqEmptyExpr(this, sort)
+        }.cast()
+
+    private val seqUnitCache = mkAstInterner<KSeqUnitExpr<out KSort>>()
+
+    /**
+     * Create a one-element sequence (seq.unit [element]).
+     * */
+    open fun <E : KSort> mkSeqUnit(element: KExpr<E>): KExpr<KSeqSort<E>> =
+        mkSimplified(element, KContext::simplifySeqUnit, ::mkSeqUnitNoSimplify)
+
+    /**
+     * Create a one-element sequence (seq.unit [element]).
+     * */
+    open fun <E : KSort> mkSeqUnitNoSimplify(element: KExpr<E>): KSeqUnitExpr<E> =
+        seqUnitCache.createIfContextActive {
+            ensureContextMatch(element)
+            KSeqUnitExpr(this, element)
+        }.cast()
+
+    private val seqConcatCache = mkAstInterner<KSeqConcatExpr<out KSort>>()
+
+    /**
+     * Create a sequence concatenation (seq.++ [args]_0 ... [args]_n).
+     * */
+    open fun <E : KSort> mkSeqConcat(args: List<KExpr<KSeqSort<E>>>): KExpr<KSeqSort<E>> =
+        mkSimplified(args, KContext::simplifySeqConcat, ::mkSeqConcatNoSimplify)
+
+    /**
+     * Create a sequence concatenation (seq.++ [args]_0 ... [args]_n).
+     * */
+    fun <E : KSort> mkSeqConcat(vararg args: KExpr<KSeqSort<E>>): KExpr<KSeqSort<E>> =
+        mkSeqConcat(args.toList())
+
+    /**
+     * Create a sequence concatenation (seq.++ [args]_0 ... [args]_n).
+     * */
+    open fun <E : KSort> mkSeqConcatNoSimplify(args: List<KExpr<KSeqSort<E>>>): KSeqConcatExpr<E> =
+        seqConcatCache.createIfContextActive {
+            ensureContextMatch(args)
+            KSeqConcatExpr(this, args.toList())
+        }.cast()
+
+    private val seqLengthCache = mkAstInterner<KSeqLengthExpr<out KSort>>()
+
+    /**
+     * Create a sequence length expression (seq.len [arg]).
+     * */
+    open fun <E : KSort> mkSeqLength(arg: KExpr<KSeqSort<E>>): KExpr<KIntSort> =
+        mkSimplified(arg, KContext::simplifySeqLength, ::mkSeqLengthNoSimplify)
+
+    /**
+     * Create a sequence length expression (seq.len [arg]).
+     * */
+    open fun <E : KSort> mkSeqLengthNoSimplify(arg: KExpr<KSeqSort<E>>): KSeqLengthExpr<E> =
+        seqLengthCache.createIfContextActive {
+            ensureContextMatch(arg)
+            KSeqLengthExpr(this, arg)
+        }.cast()
+
+    private val seqExtractCache = mkAstInterner<KSeqExtractExpr<out KSort>>()
+
+    /**
+     * Create a subsequence extraction (seq.extract [arg] [offset] [length]).
+     *
+     * The result is the subsequence of [arg] that starts at [offset] and has at most [length] elements.
+     * It is empty when [offset] is out of bounds or [length] is not positive.
+     * */
+    open fun <E : KSort> mkSeqExtract(
+        arg: KExpr<KSeqSort<E>>,
+        offset: KExpr<KIntSort>,
+        length: KExpr<KIntSort>
+    ): KExpr<KSeqSort<E>> =
+        mkSimplified(arg, offset, length, KContext::simplifySeqExtract, ::mkSeqExtractNoSimplify)
+
+    /**
+     * Create a subsequence extraction (seq.extract [arg] [offset] [length]).
+     * */
+    open fun <E : KSort> mkSeqExtractNoSimplify(
+        arg: KExpr<KSeqSort<E>>,
+        offset: KExpr<KIntSort>,
+        length: KExpr<KIntSort>
+    ): KSeqExtractExpr<E> = seqExtractCache.createIfContextActive {
+        ensureContextMatch(arg, offset, length)
+        KSeqExtractExpr(this, arg, offset, length)
+    }.cast()
+
+    private val seqAtCache = mkAstInterner<KSeqAtExpr<out KSort>>()
+
+    /**
+     * Create a one-element subsequence of [arg] at the [index] (seq.at [arg] [index]).
+     *
+     * The result is empty when the [index] is out of bounds.
+     * */
+    open fun <E : KSort> mkSeqAt(arg: KExpr<KSeqSort<E>>, index: KExpr<KIntSort>): KExpr<KSeqSort<E>> =
+        mkSimplified(arg, index, KContext::simplifySeqAt, ::mkSeqAtNoSimplify)
+
+    /**
+     * Create a one-element subsequence of [arg] at the [index] (seq.at [arg] [index]).
+     * */
+    open fun <E : KSort> mkSeqAtNoSimplify(arg: KExpr<KSeqSort<E>>, index: KExpr<KIntSort>): KSeqAtExpr<E> =
+        seqAtCache.createIfContextActive {
+            ensureContextMatch(arg, index)
+            KSeqAtExpr(this, arg, index)
+        }.cast()
+
+    private val seqNthCache = mkAstInterner<KSeqNthExpr<out KSort>>()
+
+    /**
+     * Create an element of [arg] at the [index] (seq.nth [arg] [index]).
+     *
+     * The result is underspecified when the [index] is out of bounds.
+     * */
+    open fun <E : KSort> mkSeqNth(arg: KExpr<KSeqSort<E>>, index: KExpr<KIntSort>): KExpr<E> =
+        mkSimplified(arg, index, KContext::simplifySeqNth, ::mkSeqNthNoSimplify)
+
+    /**
+     * Create an element of [arg] at the [index] (seq.nth [arg] [index]).
+     * */
+    open fun <E : KSort> mkSeqNthNoSimplify(arg: KExpr<KSeqSort<E>>, index: KExpr<KIntSort>): KSeqNthExpr<E> =
+        seqNthCache.createIfContextActive {
+            ensureContextMatch(arg, index)
+            KSeqNthExpr(this, arg, index)
+        }.cast()
+
+    private val seqContainsCache = mkAstInterner<KSeqContainsExpr<out KSort>>()
+
+    /**
+     * Create a check that [arg] contains [subsequence] (seq.contains [arg] [subsequence]).
+     *
+     * Every sequence contains the empty sequence.
+     * */
+    open fun <E : KSort> mkSeqContains(
+        arg: KExpr<KSeqSort<E>>,
+        subsequence: KExpr<KSeqSort<E>>
+    ): KExpr<KBoolSort> =
+        mkSimplified(arg, subsequence, KContext::simplifySeqContains, ::mkSeqContainsNoSimplify)
+
+    /**
+     * Create a check that [arg] contains [subsequence] (seq.contains [arg] [subsequence]).
+     * */
+    open fun <E : KSort> mkSeqContainsNoSimplify(
+        arg: KExpr<KSeqSort<E>>,
+        subsequence: KExpr<KSeqSort<E>>
+    ): KSeqContainsExpr<E> = seqContainsCache.createIfContextActive {
+        ensureContextMatch(arg, subsequence)
+        KSeqContainsExpr(this, arg, subsequence)
+    }.cast()
+
+    private val seqPrefixOfCache = mkAstInterner<KSeqPrefixOfExpr<out KSort>>()
+
+    /**
+     * Create a check that [prefix] is a prefix of [arg] (seq.prefixof [prefix] [arg]).
+     * */
+    open fun <E : KSort> mkSeqPrefixOf(prefix: KExpr<KSeqSort<E>>, arg: KExpr<KSeqSort<E>>): KExpr<KBoolSort> =
+        mkSimplified(prefix, arg, KContext::simplifySeqPrefixOf, ::mkSeqPrefixOfNoSimplify)
+
+    /**
+     * Create a check that [prefix] is a prefix of [arg] (seq.prefixof [prefix] [arg]).
+     * */
+    open fun <E : KSort> mkSeqPrefixOfNoSimplify(
+        prefix: KExpr<KSeqSort<E>>,
+        arg: KExpr<KSeqSort<E>>
+    ): KSeqPrefixOfExpr<E> = seqPrefixOfCache.createIfContextActive {
+        ensureContextMatch(prefix, arg)
+        KSeqPrefixOfExpr(this, prefix, arg)
+    }.cast()
+
+    private val seqSuffixOfCache = mkAstInterner<KSeqSuffixOfExpr<out KSort>>()
+
+    /**
+     * Create a check that [suffix] is a suffix of [arg] (seq.suffixof [suffix] [arg]).
+     * */
+    open fun <E : KSort> mkSeqSuffixOf(suffix: KExpr<KSeqSort<E>>, arg: KExpr<KSeqSort<E>>): KExpr<KBoolSort> =
+        mkSimplified(suffix, arg, KContext::simplifySeqSuffixOf, ::mkSeqSuffixOfNoSimplify)
+
+    /**
+     * Create a check that [suffix] is a suffix of [arg] (seq.suffixof [suffix] [arg]).
+     * */
+    open fun <E : KSort> mkSeqSuffixOfNoSimplify(
+        suffix: KExpr<KSeqSort<E>>,
+        arg: KExpr<KSeqSort<E>>
+    ): KSeqSuffixOfExpr<E> = seqSuffixOfCache.createIfContextActive {
+        ensureContextMatch(suffix, arg)
+        KSeqSuffixOfExpr(this, suffix, arg)
+    }.cast()
+
+    private val seqIndexOfCache = mkAstInterner<KSeqIndexOfExpr<out KSort>>()
+
+    /**
+     * Create a search for [subsequence] in [arg] at or after [start] (seq.indexof [arg] [subsequence] [start]).
+     *
+     * The result is the index of the first occurrence, or -1 when [start] is outside `[0, (seq.len arg)]`
+     * or there is no such occurrence.
+     * */
+    open fun <E : KSort> mkSeqIndexOf(
+        arg: KExpr<KSeqSort<E>>,
+        subsequence: KExpr<KSeqSort<E>>,
+        start: KExpr<KIntSort>
+    ): KExpr<KIntSort> =
+        mkSimplified(arg, subsequence, start, KContext::simplifySeqIndexOf, ::mkSeqIndexOfNoSimplify)
+
+    /**
+     * Create a search for [subsequence] in [arg] at or after [start] (seq.indexof [arg] [subsequence] [start]).
+     * */
+    open fun <E : KSort> mkSeqIndexOfNoSimplify(
+        arg: KExpr<KSeqSort<E>>,
+        subsequence: KExpr<KSeqSort<E>>,
+        start: KExpr<KIntSort>
+    ): KSeqIndexOfExpr<E> = seqIndexOfCache.createIfContextActive {
+        ensureContextMatch(arg, subsequence, start)
+        KSeqIndexOfExpr(this, arg, subsequence, start)
+    }.cast()
+
+    private val seqReplaceCache = mkAstInterner<KSeqReplaceExpr<out KSort>>()
+
+    /**
+     * Create a replacement of the first occurrence of [pattern] in [arg] with [replacement]
+     * (seq.replace [arg] [pattern] [replacement]).
+     *
+     * The empty [pattern] occurs at the start of [arg].
+     * */
+    open fun <E : KSort> mkSeqReplace(
+        arg: KExpr<KSeqSort<E>>,
+        pattern: KExpr<KSeqSort<E>>,
+        replacement: KExpr<KSeqSort<E>>
+    ): KExpr<KSeqSort<E>> =
+        mkSimplified(arg, pattern, replacement, KContext::simplifySeqReplace, ::mkSeqReplaceNoSimplify)
+
+    /**
+     * Create a replacement of the first occurrence of [pattern] in [arg] with [replacement]
+     * (seq.replace [arg] [pattern] [replacement]).
+     * */
+    open fun <E : KSort> mkSeqReplaceNoSimplify(
+        arg: KExpr<KSeqSort<E>>,
+        pattern: KExpr<KSeqSort<E>>,
+        replacement: KExpr<KSeqSort<E>>
+    ): KSeqReplaceExpr<E> = seqReplaceCache.createIfContextActive {
+        ensureContextMatch(arg, pattern, replacement)
+        KSeqReplaceExpr(this, arg, pattern, replacement)
+    }.cast()
+
+    private val seqReplaceAllCache = mkAstInterner<KSeqReplaceAllExpr<out KSort>>()
+
+    /**
+     * Create a replacement of all non-overlapping occurrences of [pattern] in [arg] with [replacement]
+     * (seq.replace_all [arg] [pattern] [replacement]).
+     *
+     * The result is [arg] when [pattern] is empty.
+     * */
+    open fun <E : KSort> mkSeqReplaceAll(
+        arg: KExpr<KSeqSort<E>>,
+        pattern: KExpr<KSeqSort<E>>,
+        replacement: KExpr<KSeqSort<E>>
+    ): KExpr<KSeqSort<E>> =
+        mkSimplified(arg, pattern, replacement, KContext::simplifySeqReplaceAll, ::mkSeqReplaceAllNoSimplify)
+
+    /**
+     * Create a replacement of all non-overlapping occurrences of [pattern] in [arg] with [replacement]
+     * (seq.replace_all [arg] [pattern] [replacement]).
+     * */
+    open fun <E : KSort> mkSeqReplaceAllNoSimplify(
+        arg: KExpr<KSeqSort<E>>,
+        pattern: KExpr<KSeqSort<E>>,
+        replacement: KExpr<KSeqSort<E>>
+    ): KSeqReplaceAllExpr<E> = seqReplaceAllCache.createIfContextActive {
+        ensureContextMatch(arg, pattern, replacement)
+        KSeqReplaceAllExpr(this, arg, pattern, replacement)
+    }.cast()
+
+    private val seqValueCache = mkAstInterner<KSeqValue<out KSort>>()
+
+    /**
+     * Create a sequence value of the [sort] with the given [elements].
+     *
+     * All [elements] must be interpreted values of the [sort] element sort.
+     * */
+    fun <E : KSort> mkSeqValue(sort: KSeqSort<E>, elements: List<KExpr<E>>): KSeqValue<E> =
+        seqValueCache.createIfContextActive {
+            ensureContextMatch(sort)
+            ensureContextMatch(elements)
+            elements.forEach {
+                require(it is KInterpretedValue<*>) { "Sequence value element must be a value, but $it provided" }
+                require(it.sort == sort.elementSort) {
+                    "Sequence value element sort mismatch: ${sort.elementSort} expected, but $it provided"
+                }
+            }
+            KSeqValue(this, sort, elements.map { reduceRealValue(it) })
+        }.cast()
+
+    /**
+     * Real values are not reduced on creation (`1/2` and `2/4` are different expressions),
+     * but equal sequence values must be the same expression.
+     * Elements of nested sequence values are already reduced.
+     * */
+    private fun <E : KSort> reduceRealValue(value: KExpr<E>): KExpr<E> =
+        if (value is KRealNumExpr) numericValue(value.toRealValue(), realSort).uncheckedCast() else value
+
+    @JvmName("seqConcat")
+    operator fun <E : KSort> KExpr<KSeqSort<E>>.plus(other: KExpr<KSeqSort<E>>) = mkSeqConcat(this, other)
+
+    val <E : KSort> KExpr<KSeqSort<E>>.len: KExpr<KIntSort>
+        get() = mkSeqLength(this)
+
+    operator fun <E : KSort> KExpr<KSeqSort<E>>.get(index: KExpr<KIntSort>): KExpr<E> = mkSeqNth(this, index)
+
     // default values
     val defaultValueSampler: KSortVisitor<KExpr<*>> by lazy {
         mkDefaultValueSampler()
@@ -4310,6 +4691,9 @@ open class KContext(
 
     open fun <A : KArraySortBase<R>, R : KSort> arraySortDefaultValue(sort: A): KExpr<A> =
         mkArrayConst(sort, sort.range.sampleValue())
+
+    open fun <E : KSort> seqSortDefaultValue(sort: KSeqSort<E>): KExpr<KSeqSort<E>> =
+        mkSeqValue(sort, emptyList())
 
     open fun uninterpretedSortDefaultValue(sort: KUninterpretedSort): KUninterpretedSortValue =
         mkUninterpretedSortValue(sort, valueIdx = 0)
@@ -4849,6 +5233,35 @@ open class KContext(
 
     fun <T : KFpSort> mkBvToFpDecl(sort: T, rm: KFpRoundingModeSort, value: KBvSort, signed: Boolean): KBvToFpDecl<T> =
         KBvToFpDecl(this, sort, rm, value, signed)
+
+    fun <E : KSort> mkSeqEmptyDecl(sort: KSeqSort<E>): KSeqEmptyDecl<E> = KSeqEmptyDecl(this, sort)
+
+    fun <E : KSort> mkSeqUnitDecl(elementSort: E): KSeqUnitDecl<E> = KSeqUnitDecl(this, elementSort)
+
+    fun <E : KSort> mkSeqConcatDecl(sort: KSeqSort<E>): KSeqConcatDecl<E> = KSeqConcatDecl(this, sort)
+
+    fun <E : KSort> mkSeqLengthDecl(sort: KSeqSort<E>): KSeqLengthDecl<E> = KSeqLengthDecl(this, sort)
+
+    fun <E : KSort> mkSeqExtractDecl(sort: KSeqSort<E>): KSeqExtractDecl<E> = KSeqExtractDecl(this, sort)
+
+    fun <E : KSort> mkSeqAtDecl(sort: KSeqSort<E>): KSeqAtDecl<E> = KSeqAtDecl(this, sort)
+
+    fun <E : KSort> mkSeqNthDecl(sort: KSeqSort<E>): KSeqNthDecl<E> = KSeqNthDecl(this, sort)
+
+    fun <E : KSort> mkSeqContainsDecl(sort: KSeqSort<E>): KSeqContainsDecl<E> = KSeqContainsDecl(this, sort)
+
+    fun <E : KSort> mkSeqPrefixOfDecl(sort: KSeqSort<E>): KSeqPrefixOfDecl<E> = KSeqPrefixOfDecl(this, sort)
+
+    fun <E : KSort> mkSeqSuffixOfDecl(sort: KSeqSort<E>): KSeqSuffixOfDecl<E> = KSeqSuffixOfDecl(this, sort)
+
+    fun <E : KSort> mkSeqIndexOfDecl(sort: KSeqSort<E>): KSeqIndexOfDecl<E> = KSeqIndexOfDecl(this, sort)
+
+    fun <E : KSort> mkSeqReplaceDecl(sort: KSeqSort<E>): KSeqReplaceDecl<E> = KSeqReplaceDecl(this, sort)
+
+    fun <E : KSort> mkSeqReplaceAllDecl(sort: KSeqSort<E>): KSeqReplaceAllDecl<E> = KSeqReplaceAllDecl(this, sort)
+
+    fun <E : KSort> mkSeqValueDecl(sort: KSeqSort<E>, elements: List<KExpr<E>>): KSeqValueDecl<E> =
+        KSeqValueDecl(this, sort, elements)
 
     fun mkUninterpretedSortValueDecl(sort: KUninterpretedSort, valueIdx: Int): KUninterpretedSortValueDecl =
         KUninterpretedSortValueDecl(this, sort, valueIdx)

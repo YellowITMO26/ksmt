@@ -4,10 +4,17 @@ import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import io.ksmt.solver.KSolverUnsupportedFeatureException
 import io.ksmt.solver.z3.KZ3Solver
 import java.nio.file.Path
 
 class Z3BenchmarksBasedTest : BenchmarksBasedTest() {
+
+    override val supportsSequences: Boolean = true
+
+    // Z3 may leave a nested sequence element without a model value
+    override fun isKnownSolverLimitation(ex: KSolverUnsupportedFeatureException): Boolean =
+        ex.message?.startsWith("[Z3_INCOMPLETE_SEQ_MODEL]") == true
 
     @Execution(ExecutionMode.CONCURRENT)
     @ParameterizedTest(name = "{0}")

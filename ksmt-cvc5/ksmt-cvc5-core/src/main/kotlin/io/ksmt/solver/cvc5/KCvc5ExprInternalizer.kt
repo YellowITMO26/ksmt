@@ -147,6 +147,20 @@ import io.ksmt.expr.KPowerArithExpr
 import io.ksmt.expr.KRealNumExpr
 import io.ksmt.expr.KRealToFpExpr
 import io.ksmt.expr.KRemIntExpr
+import io.ksmt.expr.KSeqAtExpr
+import io.ksmt.expr.KSeqConcatExpr
+import io.ksmt.expr.KSeqContainsExpr
+import io.ksmt.expr.KSeqEmptyExpr
+import io.ksmt.expr.KSeqExtractExpr
+import io.ksmt.expr.KSeqIndexOfExpr
+import io.ksmt.expr.KSeqLengthExpr
+import io.ksmt.expr.KSeqNthExpr
+import io.ksmt.expr.KSeqPrefixOfExpr
+import io.ksmt.expr.KSeqReplaceAllExpr
+import io.ksmt.expr.KSeqReplaceExpr
+import io.ksmt.expr.KSeqSuffixOfExpr
+import io.ksmt.expr.KSeqUnitExpr
+import io.ksmt.expr.KSeqValue
 import io.ksmt.expr.KSubArithExpr
 import io.ksmt.expr.KToIntRealExpr
 import io.ksmt.expr.KToRealIntExpr
@@ -180,7 +194,9 @@ import io.ksmt.sort.KFp32Sort
 import io.ksmt.sort.KFp64Sort
 import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
+import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KUninterpretedSort
 
@@ -1207,6 +1223,87 @@ class KCvc5ExprInternalizer(
         val bodyWithVars = body.substitute(bounds.toTypedArray(), boundVars)
         return mkTerm(boundVars, bodyWithVars)
     }
+
+    override fun <E : KSort> transform(expr: KSeqEmptyExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transform { mkEmptySequenceTerm(sort) }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqUnitExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transform(element) { element: Term -> tm.mkTerm(Kind.SEQ_UNIT, element) }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqConcatExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transformArray(args) { args -> mkSeqConcatTerm(args) }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqLengthExpr<E>): KExpr<KIntSort> = with(expr) {
+        transform(arg) { arg: Term -> tm.mkTerm(Kind.SEQ_LENGTH, arg) }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqExtractExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transform(arg, offset, length) { arg: Term, offset: Term, length: Term ->
+            tm.mkTerm(Kind.SEQ_EXTRACT, arg, offset, length)
+        }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqAtExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transform(arg, index) { arg: Term, index: Term -> tm.mkTerm(Kind.SEQ_AT, arg, index) }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqNthExpr<E>): KExpr<E> = with(expr) {
+        transform(arg, index) { arg: Term, index: Term -> tm.mkTerm(Kind.SEQ_NTH, arg, index) }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqContainsExpr<E>): KExpr<KBoolSort> = with(expr) {
+        transform(arg, subsequence) { arg: Term, subsequence: Term -> tm.mkTerm(Kind.SEQ_CONTAINS, arg, subsequence) }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqPrefixOfExpr<E>): KExpr<KBoolSort> = with(expr) {
+        transform(prefix, arg) { prefix: Term, arg: Term -> tm.mkTerm(Kind.SEQ_PREFIX, prefix, arg) }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqSuffixOfExpr<E>): KExpr<KBoolSort> = with(expr) {
+        transform(suffix, arg) { suffix: Term, arg: Term -> tm.mkTerm(Kind.SEQ_SUFFIX, suffix, arg) }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqIndexOfExpr<E>): KExpr<KIntSort> = with(expr) {
+        transform(arg, subsequence, start) { arg: Term, subsequence: Term, start: Term ->
+            tm.mkTerm(Kind.SEQ_INDEXOF, arg, subsequence, start)
+        }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqReplaceExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transform(arg, pattern, replacement) { arg: Term, pattern: Term, replacement: Term ->
+            tm.mkTerm(Kind.SEQ_REPLACE, arg, pattern, replacement)
+        }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqReplaceAllExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transform(arg, pattern, replacement) { arg: Term, pattern: Term, replacement: Term ->
+            tm.mkTerm(Kind.SEQ_REPLACE_ALL, arg, pattern, replacement)
+        }
+    }
+
+    /**
+     * Sequence value is internalized as an empty sequence, a unit or a concatenation of units.
+     * */
+    override fun <E : KSort> transform(expr: KSeqValue<E>): KExpr<KSeqSort<E>> = with(expr) {
+        transformArray(elements) { elements ->
+            if (elements.isEmpty()) {
+                mkEmptySequenceTerm(sort)
+            } else {
+                mkSeqConcatTerm(Array(elements.size) { tm.mkTerm(Kind.SEQ_UNIT, elements[it]) })
+            }
+        }
+    }
+
+    private fun mkEmptySequenceTerm(sort: KSeqSort<*>): Term {
+        val elementSort = sort.elementSort.internalizeSort()
+        return tm.builder { mkEmptySequence(elementSort) }
+    }
+
+    private fun mkSeqConcatTerm(args: Array<Term>): Term =
+        if (args.size == 1) args.single() else tm.mkTerm(Kind.SEQ_CONCAT, args)
 
     private fun Term.mkFunctionApp(args: List<Term>): Term =
         tm.mkTerm(Kind.APPLY_UF, arrayOf(this) + args)

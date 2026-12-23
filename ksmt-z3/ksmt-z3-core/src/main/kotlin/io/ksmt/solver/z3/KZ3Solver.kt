@@ -64,6 +64,8 @@ open class KZ3Solver(private val ctx: KContext) : KSolver<KZ3SolverConfiguration
             ?: KZ3UninterpretedValueDescriptor.INT
 
         val logic = resolvedLogic?.logic
+        // Z3 has no specialized solver for sequences, so only the general one supports them
+        z3Ctx.sequencesAllowed = logic == null
 
         val solver = if (logic != null) {
             z3Ctx.nativeContext.mkSolver(logic)

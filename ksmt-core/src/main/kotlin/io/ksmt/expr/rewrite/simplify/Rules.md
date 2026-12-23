@@ -412,3 +412,92 @@ Note: todo -- additional simplification rules implemented in Z3
     * eval constants
 32. KEqExpr(KFp, KFp)
     * eval constants
+
+### Sequences
+
+Note: a sequence value is a sequence whose elements are all values, e.g. ``[1 2 3]``
+
+1. KSeqEmptyExpr
+   * ``(as seq.empty S) ==> []``
+2. KSeqUnitExpr
+   * eval constants: ``(seq.unit v) ==> [v]``
+3. KSeqConcatExpr
+   * eval constants: ``(seq.++ [1] [2 3]) ==> [1 2 3]``
+   * flattening: ``(seq.++ a (seq.++ b c)) ==> (seq.++ a b c)``,
+     bounded to 256 inlined arguments, since nested concatenations can share subterms
+   * ``(seq.++ a [] b) ==> (seq.++ a b)``
+   * ``(seq.++ a) ==> a``
+4. KSeqLengthExpr
+   * eval constants: ``(seq.len [1 2 3]) ==> 3``
+   * ``(seq.len (seq.unit x)) ==> 1``
+   * ``(seq.len (seq.++ a b)) ==> (+ (seq.len a) (seq.len b))``, nested concatenation lengths are not expanded
+5. KSeqExtractExpr
+   * ``(seq.extract [] i n) ==> []``
+   * eval constants, bounds are clamped: ``(seq.extract [1 2 3] 1 5) ==> [2 3]``
+   * eval constants, out of range offset or non-positive length: ``(seq.extract [1 2 3] -1 2) ==> []``
+   * negative constant offset or non-positive constant length: ``(seq.extract s -1 n) ==> []``,
+     ``(seq.extract s i 0) ==> []``
+   * a constant range inside the known head (leading values and units of a concatenation):
+     ``(seq.extract (seq.++ [1 2 3] x) 1 2) ==> [2 3]``
+   * ``(seq.extract s 0 (seq.len s)) ==> s``
+6. KSeqAtExpr
+   * ``(seq.at [] i) ==> []``
+   * eval constants: ``(seq.at [1 2 3] 1) ==> [2]``
+   * eval constants, out of range index: ``(seq.at [1 2 3] 3) ==> []``
+   * negative constant index: ``(seq.at s -1) ==> []``
+   * a constant index inside the known head: ``(seq.at (seq.++ [1 2] x) 1) ==> [2]``
+7. KSeqNthExpr
+   * eval constants: ``(seq.nth [1 2 3] 1) ==> 2``
+   * a constant index inside the known head: ``(seq.nth (seq.++ (seq.unit a) x) 0) ==> a``
+   * out of range index is underspecified and stays unevaluated: ``(seq.nth [1 2 3] 3) ==> (seq.nth [1 2 3] 3)``
+8. KSeqContainsExpr
+   * ``(seq.contains s []) ==> true``, ``(seq.contains s s) ==> true``
+   * eval constants: ``(seq.contains [1 2 3] [2 3]) ==> true``
+   * ``(seq.contains (seq.++ a s b) s) ==> true``
+   * ``(seq.contains [] s) ==> (= s [])``
+   * lengths: ``(seq.contains [1] (seq.++ (seq.unit x) [2])) ==> false``
+9. KSeqPrefixOfExpr
+   * ``(seq.prefixof [] s) ==> true``, ``(seq.prefixof s s) ==> true``
+   * eval constants: ``(seq.prefixof [1 2] [1 2 3]) ==> true``
+   * strip common heads of top-level concatenation arguments:
+     ``(seq.prefixof [1 2] (seq.++ [1] x)) ==> (seq.prefixof [2] x)``, ``(seq.prefixof x (seq.++ x y)) ==> true``,
+     ``(seq.prefixof [1] (seq.++ [2] x)) ==> false``
+   * lengths: ``(seq.prefixof (seq.++ [1 2] x) [1]) ==> false``
+   * ``(seq.prefixof s []) ==> (= s [])``
+10. KSeqSuffixOfExpr
+    * ``(seq.suffixof [] s) ==> true``, ``(seq.suffixof s s) ==> true``
+    * eval constants: ``(seq.suffixof [2 3] [1 2 3]) ==> true``
+    * the KSeqPrefixOfExpr rules over common tails: ``(seq.suffixof y (seq.++ x y)) ==> true``
+11. KSeqIndexOfExpr
+    * eval constants: ``(seq.indexof [1 2 1 2] [1 2] 1) ==> 2``
+    * not found or start outside ``[0, (seq.len s)]`` gives -1: ``(seq.indexof [1 2] [3] 0) ==> -1``,
+      ``(seq.indexof [1 2] [1] -1) ==> -1``
+    * empty pattern is found at an in-range start: ``(seq.indexof [1 2] [] 2) ==> 2``
+    * negative constant start: ``(seq.indexof s t -1) ==> -1``
+    * ``(seq.indexof s s 0) ==> 0``
+12. KSeqReplaceExpr
+    * ``(seq.replace s [] r) ==> (seq.++ r s)``
+    * ``(seq.replace s p p) ==> s``, ``(seq.replace s s r) ==> r``
+    * eval constants: ``(seq.replace [1 2 1 2] [1 2] r) ==> (seq.++ r [1 2])``, ``(seq.replace [1 2] [3] r) ==> [1 2]``
+13. KSeqReplaceAllExpr
+    * keep the original term if folding would add more elements than the largest of 256,
+      the input length and the replacement length
+    * ``(seq.replace_all s [] r) ==> s``, ``(seq.replace_all [] p r) ==> []``, ``(seq.replace_all s p p) ==> s``
+    * eval constants, replacing non-overlapping occurrences left to right:
+      ``(seq.replace_all [1 1 1] [1 1] r) ==> (seq.++ r [1])``
+14. KEqExpr(KSeq, KSeq)
+    * eval constants
+    * top-level concatenation arguments are compared, units and value elements are single elements:
+      * cancel identical heads and tails: ``(= (seq.++ x y) (seq.++ x z)) ==> (= y z)``
+      * split aligned elements of heads and tails:
+        ``(= (seq.++ (seq.unit a) x) (seq.++ [1 2] y)) ==> (and (= a 1) (= x (seq.++ [2] y)))``,
+        ``(= (seq.unit a) (seq.unit b)) ==> (= a b)``
+      * distinct aligned elements: ``(= (seq.++ [1] x) (seq.++ [2] y)) ==> false``
+      * lengths that can't be equal: ``(= (seq.++ [1 2] x) [1]) ==> false``, ``(= (seq.unit a) []) ==> false``
+      * a side that becomes empty: ``(= x (seq.++ x y)) ==> (= y [])``,
+        ``(= (seq.++ x y) []) ==> (and (= x []) (= y []))``
+15. KEqExpr(KInt, KInt) over sequence lengths, where one side is a constant ``n``
+    and the other side is a sum of constants and sequence lengths
+    * ``(= (seq.len s) 0) ==> (= s [])``
+    * ``(= (+ 2 (seq.len s) (seq.len t)) 2) ==> (and (= s []) (= t []))``
+    * ``(= (+ 2 (seq.len s)) 1) ==> false``, ``(= (seq.len s) -1) ==> false``: lengths are non-negative

@@ -14,6 +14,7 @@ import io.ksmt.KAst
 import io.ksmt.KContext
 import io.ksmt.expr.KExpr
 import io.ksmt.runner.serializer.AstSerializationCtx
+import io.ksmt.test.assertEqualUpToFreshRenaming
 import java.nio.file.Path
 import kotlin.test.assertEquals
 
@@ -40,9 +41,11 @@ class SerializerBenchmarksBasedTest : BenchmarksBasedTest() {
 
             assertEquals(convertedAssertions, deserialized)
 
+            // New serialization contexts know no declarations, so they restore them as fresh ones.
+            // Converted assertions come from the worker and already use fresh declarations.
             val (restored, _) = serializeAndDeserialize(ctx2, ctx1, serialized)
 
-            assertEquals(convertedAssertions, restored)
+            assertEqualUpToFreshRenaming(convertedAssertions, restored)
         }
     }
 

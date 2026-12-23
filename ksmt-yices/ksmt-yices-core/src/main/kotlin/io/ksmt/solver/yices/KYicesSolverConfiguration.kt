@@ -11,6 +11,7 @@ import io.ksmt.solver.KTheory.LIA
 import io.ksmt.solver.KTheory.LRA
 import io.ksmt.solver.KTheory.NIA
 import io.ksmt.solver.KTheory.NRA
+import io.ksmt.solver.KTheory.Seq
 import io.ksmt.solver.smtLib2String
 
 interface KYicesSolverConfiguration : KSolverConfiguration {
@@ -37,8 +38,9 @@ class KYicesSolverConfigurationImpl(private val config: Config) : KYicesSolverCo
     override fun optimizeForTheories(theories: Set<KTheory>?, quantifiersAllowed: Boolean) {
         if (theories.isNullOrEmpty()) return
 
-        if (FP in theories) {
-            throw KSolverUnsupportedFeatureException("Unsupported theory $FP")
+        val unsupportedTheories = setOf(FP, Seq).intersect(theories)
+        if (unsupportedTheories.isNotEmpty()) {
+            throw KSolverUnsupportedFeatureException("Unsupported theories $unsupportedTheories")
         }
 
         // Yices requires MCSAT for the arithmetic theories

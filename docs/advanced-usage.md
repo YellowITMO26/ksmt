@@ -10,6 +10,7 @@ Having tried the essential scenarios, find the [advanced example](/examples/src/
     * [Default simplification](#default-simplification)
     * [Manual simplification](#manual-simplification)
     * [Expression substitution](#expression-substitution)
+    * [Sequences](#sequences)
   * [Working with SMT solvers](#working-with-smt-solvers)
     * [Solver configuration](#solver-configuration)
     * [Solver-independent models](#solver-independent-models)
@@ -106,6 +107,136 @@ val exprAfterSubstitution = substitutor.apply(expr)
 println(expr) // (not (and a b))
 println(exprAfterSubstitution) // true
 ```
+
+### Sequences
+
+A _sequence_ is a finite, ordered collection of terms of one _element sort_, indexed by integers starting at 0.
+The sequence sort `(Seq E)` is created with `mkSeqSort(elementSort)` and accepts any element sort: Booleans,
+integers, reals, bit-vectors, floating-point numbers, arrays, uninterpreted sorts, and other sequences.
+Like every other sort, sequence sorts are interned: two sequence sorts with the same element sort are the same object.
+
+```kotlin
+// Sequence sort over any element sort
+val intSeq = mkSeqSort(intSort)
+
+// Sequence-valued constants
+val xs by intSeq
+val ys by intSeq
+
+// Concrete sequence value [1, 2, 3]
+val oneTwoThree = mkSeqValue(intSeq, listOf(1.expr, 2.expr, 3.expr))
+
+KZ3Solver(this).use { solver ->
+   solver.assert(xs + ys eq oneTwoThree)   // seq.++
+   solver.assert(xs.len eq 2.expr)         // seq.len
+   solver.assert(ys[0.expr] eq 3.expr)     // seq.nth
+
+   println(solver.check(timeout = 5.seconds)) // SAT
+
+   val model = solver.model()
+   val xsValue = model.eval(xs) as KSeqValue<*>
+   println(xsValue.elements)  // [1, 2]
+   println(model.eval(ys))    // (seq.unit 3)
+}
+```
+
+#### Operations
+
+Indices and lengths are integers (`KIntSort`). Every operation has a `...NoSimplify` variant that builds exactly the
+term you wrote (see [Default simplification](#default-simplification)).
+
+| Factory                                     | SMT-LIB                | Meaning                                                                                 |
+|---------------------------------------------|------------------------|-----------------------------------------------------------------------------------------|
+| `mkSeqEmpty(sort)`                          | `(as seq.empty S)`     | The empty sequence of `sort`                                                            |
+| `mkSeqUnit(element)`                        | `seq.unit`             | A one-element sequence                                                                  |
+| `mkSeqConcat(a, b, ...)`, `a + b`           | `seq.++`               | Concatenation of one or more sequences                                                  |
+| `mkSeqLength(s)`, `s.len`                   | `seq.len`              | Number of elements                                                                      |
+| `mkSeqExtract(s, offset, length)`           | `seq.extract`          | Subsequence of at most `length` elements starting at `offset`; empty if out of bounds   |
+| `mkSeqAt(s, index)`                         | `seq.at`               | One-element subsequence at `index`; empty if out of bounds                              |
+| `mkSeqNth(s, index)`, `s[index]`            | `seq.nth`              | Element at `index`; underspecified if out of bounds (see below)                         |
+| `mkSeqContains(s, sub)`                     | `seq.contains`         | `s` contains `sub`; every sequence contains the empty one                               |
+| `mkSeqPrefixOf(prefix, s)`                  | `seq.prefixof`         | `prefix` is a prefix of `s`                                                             |
+| `mkSeqSuffixOf(suffix, s)`                  | `seq.suffixof`         | `suffix` is a suffix of `s`                                                             |
+| `mkSeqIndexOf(s, sub, start)`               | `seq.indexof`          | Index of the first occurrence of `sub` at or after `start`; `-1` if not found           |
+| `mkSeqReplace(s, pattern, replacement)`     | `seq.replace`          | Replace the first occurrence of `pattern`                                               |
+| `mkSeqReplaceAll(s, pattern, replacement)`  | `seq.replace_all`      | Replace every occurrence of `pattern`                                                   |
+| `mkSeqValue(sort, elements)`                | `seq.unit` / `seq.++`  | A concrete _sequence value_; every element must be a value                              |
+
+The Kotlin DSL provides `+` for concatenation, the `len` property for length, and the indexing operator `s[i]` for
+`seq.nth`.
+
+#### Sequence values and models
+
+When every element is an interpreted value, KSMT represents a concrete sequence as a `KSeqValue`.
+Array constants and stores are expressions, so a sequence of arrays can evaluate to a unit or concatenation.
+Check the result type before accessing `elements`. With model completion, an unconstrained sequence evaluates
+to the empty sequence.
+
+In simplify mode (the default), KSMT folds concrete operations during construction. It keeps large expanding
+`seq.replace_all` terms compact to bound memory use. The simplifier also applies a few cheap
+identities, such as dropping empty operands from a concatenation. The full list is in the
+[simplification rules](/ksmt-core/src/main/kotlin/io/ksmt/expr/rewrite/simplify/Rules.md#sequences).
+
+#### Out-of-bounds `nth` is underspecified
+
+`seq.nth` with an index outside `[0, len)` is an _underspecified application_: the theory doesn't fix its result, and
+each model may choose any value. KSMT never invents a value for it: the simplifier leaves such a term unevaluated, the
+same way it treats division by zero. Use `mkSeqAt`, which is total, if you need a defined result out of bounds.
+
+#### Solver support
+
+| Solver   | Sequences          |
+|----------|:------------------:|
+| Z3       | :heavy_check_mark: |
+| cvc5     | :heavy_check_mark: |
+| Bitwuzla |                    |
+| Yices2   |                    |
+
+Sequences work through the [solver runner](#solver-runner) and the [solver portfolio](#solver-portfolio).
+Bitwuzla and Yices2 throw `KSolverUnsupportedFeatureException` on any sequence sort or term; KSMT doesn't encode
+sequences for them.
+
+Known Z3 bugs with nested sequences
+([#11544](https://github.com/Z3Prover/z3/issues/11544), [#11545](https://github.com/Z3Prover/z3/issues/11545),
+[#11595](https://github.com/Z3Prover/z3/issues/11595)) may cause wrong answers or crashes. KSMT doesn't work around them.
+
+#### Restricting theories
+
+When upgrading, add a `KTheory.Seq` case to exhaustive Kotlin `when` expressions over `KTheory`.
+
+If you call `optimizeForTheories` on a formula with sequences, include `KTheory.Seq` in the theory set. It gives a
+logic with strings and integers, such as `QF_SLIA`; Z3 uses its general solver for it. Without `KTheory.Seq`, Z3
+throws `KSolverUnsupportedFeatureException` on the first sequence term, and cvc5 throws it on `check`. Bitwuzla and
+Yices2 reject `KTheory.Seq` in `optimizeForTheories`.
+
+```kotlin
+solver.configure { optimizeForTheories(setOf(KTheory.Seq, KTheory.LIA)) }
+```
+
+#### cvc5 logic
+
+cvc5 handles sequences inside its strings theory. The default logic, `ALL`, includes it, so no configuration is
+needed. If you set a logic yourself, it must include strings (for example `QF_SLIA`). Otherwise `check` throws
+`KSolverUnsupportedFeatureException` with a hint to use such a logic.
+
+```kotlin
+val xs by mkSeqSort(intSort)
+
+KCvc5Solver(this).use { solver ->
+   solver.configure { setCvc5Logic("QF_SLIA") } // a logic with strings
+   solver.assert(mkSeqContains(xs, mkSeqUnit(42.expr)))
+   println(solver.check(timeout = 5.seconds)) // SAT
+}
+```
+
+Note that cvc5 returns `unknown` for sequences over uninterpreted element sorts under finite model finding.
+
+#### Strings are not supported
+
+KSMT doesn't support the SMT-LIB strings theory yet, and a string isn't a sequence of characters in KSMT. Strings are
+planned as a separate sort (see [ADR-0001](/docs/adr/0001-strings-separate-from-sequences.md)). Z3's `String` and
+`Unicode` sorts and terms, for example from a parsed SMT-LIB file, are rejected with
+`KSolverUnsupportedFeatureException`.
 
 ## Working with SMT solvers
 

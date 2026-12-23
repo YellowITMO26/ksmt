@@ -139,6 +139,20 @@ import io.ksmt.expr.KPowerArithExpr
 import io.ksmt.expr.KRealNumExpr
 import io.ksmt.expr.KRealToFpExpr
 import io.ksmt.expr.KRemIntExpr
+import io.ksmt.expr.KSeqAtExpr
+import io.ksmt.expr.KSeqConcatExpr
+import io.ksmt.expr.KSeqContainsExpr
+import io.ksmt.expr.KSeqEmptyExpr
+import io.ksmt.expr.KSeqExtractExpr
+import io.ksmt.expr.KSeqIndexOfExpr
+import io.ksmt.expr.KSeqLengthExpr
+import io.ksmt.expr.KSeqNthExpr
+import io.ksmt.expr.KSeqPrefixOfExpr
+import io.ksmt.expr.KSeqReplaceAllExpr
+import io.ksmt.expr.KSeqReplaceExpr
+import io.ksmt.expr.KSeqSuffixOfExpr
+import io.ksmt.expr.KSeqUnitExpr
+import io.ksmt.expr.KSeqValue
 import io.ksmt.expr.KSubArithExpr
 import io.ksmt.expr.KToIntRealExpr
 import io.ksmt.expr.KToRealIntExpr
@@ -164,6 +178,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
@@ -294,6 +309,13 @@ class AstSerializer(
         override fun visit(sort: KUninterpretedSort) {
             serializeSort(sort, SortKind.Uninterpreted) {
                 writeString(sort.name)
+            }
+        }
+
+        override fun <E : KSort> visit(sort: KSeqSort<E>) {
+            val element = sort.elementSort.serializeSort()
+            serializeSort(sort, SortKind.Seq) {
+                writeAst(element)
             }
         }
 
@@ -1135,6 +1157,57 @@ class AstSerializer(
             writeExpr {
                 writeAst(sortIdx)
                 writeAst(valueIdx)
+            }
+        }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqEmptyExpr<E>) = with(expr) {
+        transform {
+            val sortIdx = sort.serializeSort()
+            writeExpr {
+                writeAst(sortIdx)
+            }
+        }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqUnitExpr<E>) = with(expr) { serialize(element) }
+
+    override fun <E : KSort> transform(expr: KSeqConcatExpr<E>) = with(expr) {
+        transformList(args) { args: IntArray ->
+            writeExpr {
+                writeAstArray(args)
+            }
+        }
+    }
+
+    override fun <E : KSort> transform(expr: KSeqLengthExpr<E>) = with(expr) { serialize(arg) }
+
+    override fun <E : KSort> transform(expr: KSeqExtractExpr<E>) = with(expr) { serialize(arg, offset, length) }
+
+    override fun <E : KSort> transform(expr: KSeqAtExpr<E>) = with(expr) { serialize(arg, index) }
+
+    override fun <E : KSort> transform(expr: KSeqNthExpr<E>) = with(expr) { serialize(arg, index) }
+
+    override fun <E : KSort> transform(expr: KSeqContainsExpr<E>) = with(expr) { serialize(arg, subsequence) }
+
+    override fun <E : KSort> transform(expr: KSeqPrefixOfExpr<E>) = with(expr) { serialize(prefix, arg) }
+
+    override fun <E : KSort> transform(expr: KSeqSuffixOfExpr<E>) = with(expr) { serialize(suffix, arg) }
+
+    override fun <E : KSort> transform(expr: KSeqIndexOfExpr<E>) = with(expr) { serialize(arg, subsequence, start) }
+
+    override fun <E : KSort> transform(expr: KSeqReplaceExpr<E>) = with(expr) { serialize(arg, pattern, replacement) }
+
+    override fun <E : KSort> transform(expr: KSeqReplaceAllExpr<E>) = with(expr) {
+        serialize(arg, pattern, replacement)
+    }
+
+    override fun <E : KSort> transform(expr: KSeqValue<E>) = with(expr) {
+        transformList(elements) { elements: IntArray ->
+            val sortIdx = sort.serializeSort()
+            writeExpr {
+                writeAst(sortIdx)
+                writeAstArray(elements)
             }
         }
     }

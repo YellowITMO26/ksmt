@@ -11,6 +11,10 @@ import java.nio.file.Path
 
 class Cvc5BenchmarksBasedTest : BenchmarksBasedTest() {
 
+    override val supportsSequences: Boolean = true
+
+    override val followsCvc5Semantics: Boolean = true
+
     @Execution(ExecutionMode.CONCURRENT)
     @ParameterizedTest(name = "{0}")
     @MethodSource("cvc5TestData")

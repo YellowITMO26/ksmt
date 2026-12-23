@@ -6,8 +6,10 @@ import com.microsoft.z3.solverAssert
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap
 import io.ksmt.KContext
 import io.ksmt.expr.KExpr
+import io.ksmt.expr.KSeqValue
 import io.ksmt.expr.KUninterpretedSortValue
 import io.ksmt.expr.transformer.KNonRecursiveTransformer
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KUninterpretedSort
 
@@ -250,6 +252,23 @@ class ExpressionUninterpretedValuesTracker(val ctx: KContext, val z3Ctx: KZ3Cont
         override fun transform(expr: KUninterpretedSortValue): KExpr<KUninterpretedSort> {
             frame.addRegisteredValueToCurrentLevel(expr)
             return super.transform(expr)
+        }
+
+        override fun <E : KSort> transform(expr: KSeqValue<E>): KExpr<KSeqSort<E>> {
+            registerNestedValues(expr)
+            return super.transform(expr)
+        }
+
+        /**
+         * Sequence value elements are not expression arguments, so we register them explicitly.
+         * */
+        private fun registerNestedValues(value: KSeqValue<*>) {
+            for (element in value.elements) {
+                when (element) {
+                    is KUninterpretedSortValue -> frame.addRegisteredValueToCurrentLevel(element)
+                    is KSeqValue<*> -> registerNestedValues(element)
+                }
+            }
         }
 
         override fun <T : KSort> exprTransformationRequired(expr: KExpr<T>): Boolean = with(frame) {

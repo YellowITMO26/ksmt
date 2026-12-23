@@ -133,6 +133,20 @@ import io.ksmt.expr.KPowerArithExpr
 import io.ksmt.expr.KRealNumExpr
 import io.ksmt.expr.KRealToFpExpr
 import io.ksmt.expr.KRemIntExpr
+import io.ksmt.expr.KSeqAtExpr
+import io.ksmt.expr.KSeqConcatExpr
+import io.ksmt.expr.KSeqContainsExpr
+import io.ksmt.expr.KSeqEmptyExpr
+import io.ksmt.expr.KSeqExtractExpr
+import io.ksmt.expr.KSeqIndexOfExpr
+import io.ksmt.expr.KSeqLengthExpr
+import io.ksmt.expr.KSeqNthExpr
+import io.ksmt.expr.KSeqPrefixOfExpr
+import io.ksmt.expr.KSeqReplaceAllExpr
+import io.ksmt.expr.KSeqReplaceExpr
+import io.ksmt.expr.KSeqSuffixOfExpr
+import io.ksmt.expr.KSeqUnitExpr
+import io.ksmt.expr.KSeqValue
 import io.ksmt.expr.KSubArithExpr
 import io.ksmt.expr.KToIntRealExpr
 import io.ksmt.expr.KToRealIntExpr
@@ -163,6 +177,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KUninterpretedSort
 
@@ -634,4 +649,39 @@ class ExprKindMapper: KTransformerBase {
 
     override fun transform(expr: KUninterpretedSortValue): KExpr<KUninterpretedSort> =
         expr.kind(ExprKind.UninterpretedSortValue)
+
+    override fun <E : KSort> transform(expr: KSeqEmptyExpr<E>): KExpr<KSeqSort<E>> = expr.kind(ExprKind.SeqEmptyExpr)
+
+    override fun <E : KSort> transform(expr: KSeqUnitExpr<E>): KExpr<KSeqSort<E>> = expr.kind(ExprKind.SeqUnitExpr)
+
+    override fun <E : KSort> transform(expr: KSeqConcatExpr<E>): KExpr<KSeqSort<E>> = expr.kind(ExprKind.SeqConcatExpr)
+
+    override fun <E : KSort> transform(expr: KSeqLengthExpr<E>): KExpr<KIntSort> = expr.kind(ExprKind.SeqLengthExpr)
+
+    override fun <E : KSort> transform(expr: KSeqValue<E>): KExpr<KSeqSort<E>> = expr.kind(ExprKind.SeqValue)
+
+    override fun <E : KSort> transform(expr: KSeqExtractExpr<E>): KExpr<KSeqSort<E>> =
+        expr.kind(ExprKind.SeqExtractExpr)
+
+    override fun <E : KSort> transform(expr: KSeqAtExpr<E>): KExpr<KSeqSort<E>> = expr.kind(ExprKind.SeqAtExpr)
+
+    override fun <E : KSort> transform(expr: KSeqNthExpr<E>): KExpr<E> = expr.kind(ExprKind.SeqNthExpr)
+
+    override fun <E : KSort> transform(expr: KSeqContainsExpr<E>): KExpr<KBoolSort> =
+        expr.kind(ExprKind.SeqContainsExpr)
+
+    override fun <E : KSort> transform(expr: KSeqPrefixOfExpr<E>): KExpr<KBoolSort> =
+        expr.kind(ExprKind.SeqPrefixOfExpr)
+
+    override fun <E : KSort> transform(expr: KSeqSuffixOfExpr<E>): KExpr<KBoolSort> =
+        expr.kind(ExprKind.SeqSuffixOfExpr)
+
+    override fun <E : KSort> transform(expr: KSeqIndexOfExpr<E>): KExpr<KIntSort> =
+        expr.kind(ExprKind.SeqIndexOfExpr)
+
+    override fun <E : KSort> transform(expr: KSeqReplaceExpr<E>): KExpr<KSeqSort<E>> =
+        expr.kind(ExprKind.SeqReplaceExpr)
+
+    override fun <E : KSort> transform(expr: KSeqReplaceAllExpr<E>): KExpr<KSeqSort<E>> =
+        expr.kind(ExprKind.SeqReplaceAllExpr)
 }

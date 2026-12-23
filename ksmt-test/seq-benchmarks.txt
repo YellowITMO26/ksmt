@@ -1,0 +1,130 @@
+# Allowlist of sequence benchmarks from the cvc5 regression suite (tag cvc5-1.3.4, BSD-3-Clause).
+# Paths are relative to test/regress/cli in the cvc5 repository.
+# Format: see parseSeqBenchmarkAllowlist in buildSrc/src/main/kotlin/SeqBenchmarkUtil.kt
+#   <path>                              -- benchmark is used
+#   <path> | out-of-bounds              -- expected status relies on cvc5 out-of-bounds semantics
+#   <path> | excluded: <reason>         -- benchmark is not used
+#
+# Every cvc5-1.3.4 regression that mentions sequences is listed: used benchmarks first, then excluded ones.
+
+regress0/printer/issue10478.smt2
+regress0/seq/array/array1.smt2
+regress0/seq/array/nth-concat.smt2
+regress0/seq/intseq.smt2
+regress0/seq/issue5543-unit-cmv.smt2
+regress0/seq/issue5547-small-seq-len-unit.smt2
+regress0/seq/issue5665-invalid-model.smt2
+regress0/seq/issue6005-no-strings-exp.smt2
+regress0/seq/issue6337-seq.smt2
+regress0/seq/issue8133-block-const-elems.smt2
+regress0/seq/mixed-types-seq-nth.smt2
+regress0/seq/nth-model-semi-eval.smt2 | out-of-bounds
+regress0/seq/proj-issue427-subtypes-value.smt2
+regress0/seq/proj-issue665-nested-const.smt2
+regress0/seq/proj-issue747-cmi-len-split.smt2
+regress0/seq/seq-2var.smt2
+regress0/seq/seq-eval-contains.smt2
+regress0/seq/seq-eval-extract.smt2
+regress0/seq/seq-eval-replace-all.smt2
+regress0/seq/seq-ex1.smt2
+regress0/seq/seq-ex2.smt2
+regress0/seq/seq-ex3.smt2
+regress0/seq/seq-ex4.smt2
+regress0/seq/seq-ex5-dd.smt2
+regress0/seq/seq-ex5.smt2
+regress0/seq/seq-nemp.smt2
+regress0/seq/seq-nth-uf-z.smt2
+regress0/seq/seq-nth-uf.smt2
+regress0/seq/seq-nth-undef-unsat.smt2
+regress0/seq/seq-nth.smt2 | out-of-bounds
+regress0/seq/seq-types.smt2
+regress0/seq/seqa-model-unsound-dd.smt2
+regress0/strings/issue5666-orig-unit-deq.smt2
+regress0/strings/issue5666-unit-deq.smt2
+regress0/strings/issue6510-seq-bool.smt2 | out-of-bounds
+regress1/seq/issue8936-nth-eager-red.smt2
+regress1/strings/seq-cardinality.smt2
+
+regress0/deep-restart/dd.wrong-sat-020322.smt2 | excluded: unsupported ops: str.update (cvc5 alias of seq.update)
+regress0/fp/proj-issue477-fp-set-comprehension.smt2 | excluded: expected status: unknown
+regress0/int-to-bv/proj-issue601.smt2 | excluded: cvc5-only set-option: solve-int-as-bv
+regress0/preprocess/proj-issue679.smt2 | excluded: incremental (several check-sat or push/pop)
+regress0/proofs/proj-issue528-ufpfchecker.smt2 | excluded: unsupported ops: seq.rev
+regress0/push-pop/proj-issue694-subs-in-assert.smt2 | excluded: incremental (several check-sat or push/pop)
+regress0/quantifiers/proj-issue738-qpre-sk.smt2 | excluded: incremental (several check-sat or push/pop)
+regress0/quantifiers/proj-issue763-no-gt-purify-bool.smt2 | excluded: quantifiers
+regress0/seq/array/array2.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/array/array3.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/array/array4.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/array/distinct-update.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/array/model-dd-1220.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/array/update-fallback.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/array/update-word-eq.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/err1.smt2 | excluded: unsupported ops: str.update (cvc5 alias of seq.update)
+regress0/seq/intseq_dt.smt2 | excluded: datatypes
+regress0/seq/issue11924-semi-eval-unk.smt2 | excluded: unsupported ops: seq.rev
+regress0/seq/issue4370-bool-terms.smt2 | excluded: datatypes
+regress0/seq/issue5547-seq-len-unit.smt2 | excluded: unsupported ops: seq.rev
+regress0/seq/issue9696-unit-type-cmi.smt2 | excluded: datatypes
+regress0/seq/len_simplify.smt2 | excluded: quantifiers
+regress0/seq/nested-const-unsat.smt2 | excluded: strings: str.len on a sequence (cvc5 overload)
+regress0/seq/nth-oob.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/nth-unit.smt2 | excluded: unsupported ops: str.update (cvc5 alias of seq.update)
+regress0/seq/nth-update.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/proj-issue340.smt2 | excluded: strings
+regress0/seq/proj-issue384-2-subtypes.smt2 | excluded: incremental (several check-sat or push/pop)
+regress0/seq/proj-issue384-subtypes.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/proj-issue559-unit-inj.smt2 | excluded: strings
+regress0/seq/proj-issue586-nth-update-no-fact-2.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/proj-issue586-nth-update-no-fact.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/proj-issue604-reg-closure.smt2 | excluded: quantifiers
+regress0/seq/proj-issue642-cycle-irr.smt2 | excluded: incremental (several check-sat or push/pop)
+regress0/seq/proj-issue653.smt2 | excluded: sets or bags
+regress0/seq/proj-issue708-explain.smt2 | excluded: unsupported ops: seq.rev
+regress0/seq/proj-issue753-ae.smt2 | excluded: incremental (several check-sat or push/pop)
+regress0/seq/quant_len_trigger.smt2 | excluded: quantifiers
+regress0/seq/query0-subtype-skel.smt2 | excluded: unsupported ops: str.update (cvc5 alias of seq.update)
+regress0/seq/query1-subtype.smt2 | excluded: unsupported ops: str.update (cvc5 alias of seq.update)
+regress0/seq/query2-subtype.smt2 | excluded: unsupported ops: str.update (cvc5 alias of seq.update)
+regress0/seq/rev.smt2 | excluded: unsupported ops: seq.rev
+regress0/seq/seq-eval-bug.smt2 | excluded: strings: str.contains on a sequence (cvc5 overload)
+regress0/seq/seq-evals.smt2 | excluded: sets or bags
+regress0/seq/seq-expand-defs.smt2 | excluded: strings
+regress0/seq/seq-nth-type-check.smt2 | excluded: expected status: an error
+regress0/seq/seq-rewrites.smt2 | excluded: unsupported ops: seq.rev
+regress0/seq/seq-unify-pf.smt2 | excluded: strings: str.len on a sequence (cvc5 overload)
+regress0/seq/shared-term-registration.smt2 | excluded: expected status: unknown
+regress0/seq/update-concat-non-atomic.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/update-concat-non-atomic2.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/update-eq-unsat.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/update-eq.smt2 | excluded: unsupported ops: seq.update
+regress0/seq/wrong-model-020322.smt2 | excluded: unsupported ops: str.update (cvc5 alias of seq.update)
+regress0/seq/wrong-sat-020322.smt2 | excluded: unsupported ops: str.update (cvc5 alias of seq.update)
+regress0/strings/issue5542-strings-seq-mix.smt2 | excluded: strings
+regress1/bags/murxla2.smt2 | excluded: sets or bags
+regress1/bags/murxla7.smt2 | excluded: unsupported ops: seq.update
+regress1/proj-issue542.smt2 | excluded: cvc5-only set-option: difficulty-mode dump-difficulty
+regress1/proj-issue557-rew-bv2nat.smt2 | excluded: incremental (several check-sat or push/pop)
+regress1/proj-issue619-nconst-nl-mv.smt2 | excluded: expected status: unknown
+regress1/proj-issue623-bv2nat-static.smt2 | excluded: bv/int conversion
+regress1/proj-issue766-block-model.smt2 | excluded: incremental (several check-sat or push/pop)
+regress1/quantifiers/issue6642-em-types.smt2 | excluded: strings
+regress1/quantifiers/seq-solved-enum.smt2 | excluded: quantifiers
+regress1/quantifiers/seq-unsolved-ematch.smt2 | excluded: quantifiers
+regress1/quantifiers/seqa-unsat-unknown-110921.smt2 | excluded: quantifiers
+regress1/seq/issue8148-2-const-mv.smt2 | excluded: quantifiers
+regress1/seq/issue8148-const-mv.smt2 | excluded: cvc5-only set-option: re-elim
+regress1/seq/proj-issue733-mbqi-w.smt2 | excluded: unsupported ops: seq.rev
+regress1/sets/proj-issue494-finite-leafof.smt2 | excluded: incremental (several check-sat or push/pop)
+regress1/sets/proj-issue610.smt2 | excluded: sets or bags
+regress1/sets/proj-issue668.smt2 | excluded: incremental (several check-sat or push/pop)
+regress1/strings/issue5330_2.smt2 | excluded: unsupported ops: seq.rev
+regress1/strings/issue6653-3-seq.smt2 | excluded: cvc5-only set-option: strings-lazy-pp
+regress1/strings/issue6777-seq-nth-eval-cm.smt2 | excluded: cvc5-only set-option: strings-lazy-pp check-unsat-cores
+regress1/strings/proj-issue502-merge-type.smt2 | excluded: incremental (several check-sat or push/pop)
+regress1/strings/proj-issue647.smt2 | excluded: strings
+regress1/strings/seq-quant-infinite-branch.smt2 | excluded: quantifiers
+regress1/strings/seq-skeleton-gap.smt2 | excluded: unsupported ops: seq.update
+regress1/sygus/proj-issue590-srr.smt2 | excluded: other theory: SyGuS (find-synth) over sets
+regress2/seq/err-model-soundness.smt2 | excluded: unsupported ops: seq.update
+regress2/strings/update-ex4-seq.smt2 | excluded: unsupported ops: seq.update

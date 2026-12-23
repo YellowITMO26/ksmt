@@ -17,9 +17,12 @@ import io.ksmt.expr.KFpToBvExpr
 import io.ksmt.expr.KFpToRealExpr
 import io.ksmt.expr.KFpValue
 import io.ksmt.expr.KFunctionAsArray
+import io.ksmt.expr.KIntNumExpr
 import io.ksmt.expr.KModIntExpr
 import io.ksmt.expr.KPowerArithExpr
 import io.ksmt.expr.KRemIntExpr
+import io.ksmt.expr.KSeqNthExpr
+import io.ksmt.expr.KSeqValue
 import io.ksmt.expr.transformer.KNonRecursiveTransformer
 import io.ksmt.expr.transformer.KTransformer
 import io.ksmt.runner.core.KsmtWorkerArgs
@@ -43,17 +46,23 @@ import io.ksmt.sort.KBvSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.test.SmtLibParseError
 import io.ksmt.test.TestRunner
 import io.ksmt.test.TestWorker
 import io.ksmt.test.TestWorkerProcess
+import io.ksmt.test.benchmarkExpectedStatus
+import io.ksmt.test.seqBenchmarkExpectedStatus
+import io.ksmt.utils.ArithUtils.bigIntegerValue
 import io.ksmt.utils.FpUtils.isZero
 import io.ksmt.utils.KExprTheoryRequirement
 import java.nio.file.Path
-import java.nio.file.Paths
 import kotlin.io.path.Path
+import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.readLines
+import kotlin.io.path.readText
 import kotlin.io.path.relativeTo
 import kotlin.reflect.KClass
 import kotlin.test.assertEquals
@@ -73,7 +82,7 @@ abstract class BenchmarksBasedTest {
         ignoreNoTestDataStub(name)
         val ctx = KContext()
         testWorkers.withWorker(ctx) { worker ->
-            worker.skipBadTestCases {
+            worker.runBenchmark(name) {
                 val assertions = worker.parseFile(samplePath)
                 val convertedAssertions = worker.convertAssertions(assertions)
 
@@ -107,7 +116,7 @@ abstract class BenchmarksBasedTest {
         ignoreNoTestDataStub(name)
         val ctx = KContext()
         testWorkers.withWorker(ctx) { worker ->
-            worker.skipBadTestCases {
+            worker.runBenchmark(name) {
                 val assertions = worker.parseFile(samplePath)
                 val ksmtAssertions = worker.convertAssertions(assertions)
 
@@ -117,7 +126,7 @@ abstract class BenchmarksBasedTest {
 
                 val model = solverProvider(ctx).use { testSolver ->
                     testSolver.configure {
-                        optimizeForTheories(theoryRequirement.usedTheories, theoryRequirement.hasQuantifiers)
+                        optimizeForBenchmark(theoryRequirement)
                     }
 
                     ksmtAssertions.forEach { testSolver.assertAsync(it) }
@@ -178,20 +187,28 @@ abstract class BenchmarksBasedTest {
         ignoreNoTestDataStub(name)
         val ctx = KContext()
         testWorkers.withWorker(ctx) { worker ->
-            worker.skipBadTestCases {
+            worker.runBenchmark(name) {
                 val assertions = worker.parseFile(samplePath)
                 val solver = worker.createSolver(TEST_WORKER_CHECK_SAT_TIMEOUT)
                 assertions.forEach {
                     worker.assert(solver, it)
                 }
 
-                val expectedStatus = worker.check(solver)
-
-                if (expectedStatus == KSolverStatus.UNKNOWN) {
-                    ignoreTest { "Expected status is unknown" }
+                val expectedStatus: KSolverStatus
+                val ksmtAssertions = if (isSeqBenchmark(name)) {
+                    // A Z3 timeout terminates the worker, so convert before checking.
+                    val converted = worker.convertAssertions(assertions)
+                    expectedStatus = seqBenchmarkExpectedStatus(
+                        benchmarkStatus = seqBenchmarkStatus(samplePath),
+                        z3Status = worker.checkOrUnknownOnTimeout(solver),
+                        outOfBoundsSemantics = name in outOfBoundsSeqBenchmarks,
+                        solverFollowsCvc5 = followsCvc5Semantics,
+                    ).requireKnownStatus()
+                    converted
+                } else {
+                    expectedStatus = worker.check(solver).requireKnownStatus()
+                    worker.convertAssertions(assertions)
                 }
-
-                val ksmtAssertions = worker.convertAssertions(assertions)
 
                 val theoryRequirement = KExprTheoryRequirement(ctx).also { req ->
                     ksmtAssertions.forEach { req.apply(it) }
@@ -199,7 +216,7 @@ abstract class BenchmarksBasedTest {
 
                 val actualStatus = solverProvider(ctx).use { ksmtSolver ->
                     ksmtSolver.configure {
-                        optimizeForTheories(theoryRequirement.usedTheories, theoryRequirement.hasQuantifiers)
+                        optimizeForBenchmark(theoryRequirement)
                     }
 
                     ksmtAssertions.forEach { ksmtSolver.assertAsync(it) }
@@ -215,6 +232,28 @@ abstract class BenchmarksBasedTest {
                 assertEquals(expectedStatus, actualStatus, "solver check-sat mismatch")
             }
         }
+    }
+
+    private fun KSolverStatus.requireKnownStatus(): KSolverStatus {
+        if (this == KSolverStatus.UNKNOWN) ignoreTest { "Expected status is unknown" }
+        return this
+    }
+
+    private fun KSolverConfiguration.optimizeForBenchmark(theoryRequirement: KExprTheoryRequirement) {
+        optimizeForTheories(theoryRequirement.usedTheories, theoryRequirement.hasQuantifiers)
+    }
+
+    /**
+     * Sequence benchmarks come from the cvc5 regression suite, which records the expected status in each file.
+     * */
+    private fun seqBenchmarkStatus(samplePath: Path): KSolverStatus =
+        benchmarkExpectedStatus(samplePath.readText())
+            ?: error("Sequence benchmark has no expected status: $samplePath")
+
+    private suspend fun TestRunner.checkOrUnknownOnTimeout(solver: Int): KSolverStatus = try {
+        check(solver)
+    } catch (ignored: TimeoutCancellationException) {
+        KSolverStatus.UNKNOWN
     }
 
     internal fun KsmtWorkerPool<TestProtocolModel>.withWorker(
@@ -253,6 +292,7 @@ abstract class BenchmarksBasedTest {
      * 3. zero to the zero power
      * 4. Fp to number conversions with NaN and Inf
      * 5. Fp max/min with +/- zero
+     * 6. Sequence nth with an out of bounds index
      * */
     private fun hasUnderspecifiedOperations(expr: KExpr<*>): Boolean {
         val detector = UnderspecifiedOperationDetector(expr.ctx)
@@ -287,6 +327,9 @@ abstract class BenchmarksBasedTest {
         override fun <T : KFpSort> transform(expr: KFpMaxExpr<T>): KExpr<T> =
             super.transform(expr).also { checkFpZeroWithDifferentSign(expr.arg0, expr.arg1) }
 
+        override fun <E : KSort> transform(expr: KSeqNthExpr<E>): KExpr<E> =
+            super.transform(expr).also { checkSeqIndexOutOfBounds(expr.arg, expr.index) }
+
         private fun checkDivisionByZero(divisor: KExpr<*>) = with(ctx) {
             if (divisor == 0.expr) {
                 hasUnderspecifiedOperation = true
@@ -316,6 +359,14 @@ abstract class BenchmarksBasedTest {
                 hasUnderspecifiedOperation = true
             }
         }
+
+        private fun <E : KSort> checkSeqIndexOutOfBounds(seq: KExpr<KSeqSort<E>>, index: KExpr<KIntSort>) {
+            if (seq !is KSeqValue<E> || index !is KIntNumExpr) return
+            val idx = index.bigIntegerValue
+            if (idx.signum() < 0 || idx >= seq.elements.size.toBigInteger()) {
+                hasUnderspecifiedOperation = true
+            }
+        }
     }
 
     companion object {
@@ -331,14 +382,29 @@ abstract class BenchmarksBasedTest {
 
         private val testDataChunkSize = System.getenv("benchmarkChunkMaxSize")?.toIntOrNull() ?: Int.MAX_VALUE
         private val testDataChunk = System.getenv("benchmarkChunk")?.toIntOrNull() ?: 0
+        private val testDataNamePrefix = System.getenv("benchmarkNamePrefix") ?: ""
+        private val workerPoolSize = System.getenv("benchmarkWorkerPoolSize")?.toIntOrNull() ?: 4
+
+        // Prefix of the sequence benchmark files, see SEQ_CVC5_BENCHMARK_PREFIX in buildSrc/.../SeqBenchmarkUtil.kt
+        private const val SEQ_BENCHMARK_PREFIX = "SEQ_"
+
+        fun isSeqBenchmark(name: String): Boolean = name.startsWith(SEQ_BENCHMARK_PREFIX)
+
+        // Written by the sequence benchmark download task, see SEQ_OUT_OF_BOUNDS_LIST in buildSrc
+        private const val SEQ_OUT_OF_BOUNDS_LIST = "seq-out-of-bounds-semantics.txt"
+
+        // Read only for sequence benchmarks, which the same task provides
+        private val outOfBoundsSeqBenchmarks: Set<String> by lazy {
+            val list = testDataLocation().resolve(SEQ_OUT_OF_BOUNDS_LIST)
+            check(list.exists()) { "No $SEQ_OUT_OF_BOUNDS_LIST in the test data" }
+            list.readLines().filter { it.isNotBlank() }.toSet()
+        }
 
         private val NO_TEST_DATA = BenchmarkTestArguments("__NO__TEST__DATA__", Path("."))
 
-        private fun testDataLocation(): Path = this::class.java.classLoader
-            .getResource("testData")
-            ?.toURI()
-            ?.let { Paths.get(it) }
-            ?: error("No test data")
+        private fun testDataLocation(): Path = Path(checkNotNull(System.getenv("benchmarkDataDir")) {
+            "Run benchmarks with -PrunBenchmarksBasedTests=true"
+        })
 
         private fun prepareTestData(filterCondition: (String) -> Boolean): List<BenchmarkTestArguments> {
             val testDataLocation = testDataLocation()
@@ -347,7 +413,7 @@ abstract class BenchmarksBasedTest {
                 .asSequence()
                 .filter {
                     val name = it.relativeTo(testDataLocation).toString()
-                    filterCondition(name)
+                    name.startsWith(testDataNamePrefix) && filterCondition(name)
                 }
                 .sorted()
                 .drop(testDataChunk * testDataChunkSize)
@@ -387,12 +453,12 @@ abstract class BenchmarksBasedTest {
         @JvmStatic
         fun initWorkerPools() {
             solverManager = KSolverRunnerManager(
-                workerPoolSize = 4,
+                workerPoolSize = workerPoolSize,
                 hardTimeout = SOLVER_SINGLE_OPERATION_TIMEOUT,
                 workerProcessIdleTimeout = 10.minutes
             )
             testWorkers = KsmtWorkerPool(
-                maxWorkerPoolSize = 4,
+                maxWorkerPoolSize = workerPoolSize,
                 workerProcessIdleTimeout = 10.minutes,
                 workerFactory = object : KsmtWorkerFactory<TestProtocolModel> {
                     override val childProcessEntrypoint = TestWorkerProcess::class
@@ -495,29 +561,63 @@ abstract class BenchmarksBasedTest {
         }
     }
 
-    inline fun TestRunner.skipBadTestCases(body: () -> Unit) = try {
-        skipUnsupportedSolverFeatures {
-            body()
+    /**
+     * Sequence benchmarks are hand-picked to be supported by solvers with [supportsSequences],
+     * so a parse error or an unsupported feature on them is a failure, not an ignore.
+     * */
+    protected open val supportsSequences: Boolean = false
+
+    /**
+     * Expected statuses of out-of-bounds sequence benchmarks rely on cvc5 semantics of underspecified
+     * applications, so they apply only to solvers that follow it.
+     * */
+    protected open val followsCvc5Semantics: Boolean = false
+
+    private fun isStrictBenchmark(name: String): Boolean = supportsSequences && isSeqBenchmark(name)
+
+    private suspend fun TestRunner.runBenchmark(name: String, body: suspend () -> Unit) {
+        if (isStrictBenchmark(name)) {
+            runStrictTestCase { body() }
+        } else {
+            skipBadTestCases { body() }
         }
+    }
+
+    internal inline fun TestRunner.skipBadTestCases(body: () -> Unit) = try {
+        skipTimeouts { skipUnsupportedSolverFeatures(body) }
     } catch (ex: SmtLibParseError) {
         ignoreTest { "parse failed -- ${ex.message}" }
+    }
+
+    private inline fun TestRunner.runStrictTestCase(body: () -> Unit) =
+        skipTimeouts { skipKnownSolverLimitations(body) }
+
+    internal inline fun skipTimeouts(body: () -> Unit) = try {
+        body()
     } catch (ex: TimeoutCancellationException) {
         ignoreTest { "timeout -- ${ex.message}" }
     }
 
-    inline fun TestRunner.skipUnsupportedSolverFeatures(body: () -> Unit) = try {
-        handleWrappedSolverException {
-            body()
-        }
+    internal inline fun TestRunner.skipUnsupportedSolverFeatures(body: () -> Unit) = try {
+        handleWrappedSolverException(body)
     } catch (ex: NotImplementedError) {
-        // skip test with not implemented feature
-        ignoreTest {
-            val reducedStackTrace = ex.stackTrace.take(5).joinToString("\n") { it.toString() }
-            "${ex.message}\n$reducedStackTrace"
-        }
+        val reducedStackTrace = ex.stackTrace.take(5).joinToString("\n") { it.toString() }
+        ignoreTest { "${ex.message}\n$reducedStackTrace" }
     } catch (ex: KSolverUnsupportedFeatureException) {
         ignoreTest { ex.message }
     }
+
+    internal inline fun TestRunner.skipKnownSolverLimitations(body: () -> Unit) = try {
+        handleWrappedSolverException(body)
+    } catch (ex: KSolverUnsupportedFeatureException) {
+        if (!isKnownSolverLimitation(ex)) throw ex
+        ignoreTest { ex.message }
+    }
+
+    /**
+     * A known limitation of the solver under test, ignored even on [isStrictBenchmark] benchmarks.
+     * */
+    open fun isKnownSolverLimitation(ex: KSolverUnsupportedFeatureException): Boolean = false
 
     inline fun <reified T> TestRunner.handleWrappedSolverException(body: () -> T): T = try {
         body()

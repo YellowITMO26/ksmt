@@ -12,6 +12,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
@@ -79,6 +80,10 @@ open class KYicesSortInternalizer(
     }
 
     override fun visit(sort: KFpRoundingModeSort) {
+        throw KSolverUnsupportedFeatureException("Unsupported sort $sort")
+    }
+
+    override fun <E : KSort> visit(sort: KSeqSort<E>) {
         throw KSolverUnsupportedFeatureException("Unsupported sort $sort")
     }
 

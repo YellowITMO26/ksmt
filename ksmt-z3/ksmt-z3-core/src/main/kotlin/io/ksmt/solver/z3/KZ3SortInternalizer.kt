@@ -1,6 +1,7 @@
 package io.ksmt.solver.z3
 
 import com.microsoft.z3.Native
+import io.ksmt.solver.KSolverUnsupportedFeatureException
 import io.ksmt.solver.util.KExprLongInternalizerBase.Companion.NOT_INTERNALIZED
 import io.ksmt.sort.KArray2Sort
 import io.ksmt.sort.KArray3Sort
@@ -17,6 +18,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
@@ -101,6 +103,21 @@ open class KZ3SortInternalizer(
     override fun visit(sort: KUninterpretedSort) {
         val sortName = Native.mkStringSymbol(nCtx, sort.name)
         internalizedSort = Native.mkUninterpretedSort(nCtx, sortName)
+    }
+
+    override fun <E : KSort> visit(sort: KSeqSort<E>) {
+        ensureSequencesAllowed()
+        val element = internalizeZ3Sort(sort.elementSort)
+        internalizedSort = Native.mkSeqSort(nCtx, element)
+    }
+
+    internal fun ensureSequencesAllowed() {
+        if (!z3Ctx.sequencesAllowed) {
+            throw KSolverUnsupportedFeatureException(
+                "The configured Z3 logic doesn't include sequences. " +
+                    "Add KTheory.Seq to optimizeForTheories, or don't restrict the theories."
+            )
+        }
     }
 
     fun internalizeZ3Sort(sort: KSort): Long = z3Ctx.internalizeSort(sort) {

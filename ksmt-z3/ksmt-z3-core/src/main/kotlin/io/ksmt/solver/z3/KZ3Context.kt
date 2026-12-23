@@ -151,6 +151,13 @@ class KZ3Context(
     /** Chosen with the logic, see [KZ3SolverLazyConfiguration.resolveLogic]. */
     var uninterpretedValueDescriptor: KZ3UninterpretedValueDescriptor = KZ3UninterpretedValueDescriptor.INT
 
+    /**
+     * Set by [KZ3Solver] when it creates the native solver: only the general solver (no specific logic)
+     * supports sequences, see [KZ3SolverLazyConfiguration.resolveLogic]. Z3 silently treats a sequence
+     * sort as uninterpreted under a logic without sequences and gives wrong answers, so ksmt rejects them.
+     * */
+    var sequencesAllowed: Boolean = true
+
     private val uninterpretedSortValueInterpreter = hashMapOf<KUninterpretedSort, Long>()
 
     private val uninterpretedSortValueDecls = Long2ObjectOpenHashMap<KUninterpretedSortValue>()

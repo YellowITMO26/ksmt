@@ -3,6 +3,7 @@ package io.ksmt.solver.z3
 import io.ksmt.KContext
 import io.ksmt.solver.KSolverException
 import io.ksmt.solver.KSolverStatus
+import io.ksmt.solver.KSolverUnsupportedFeatureException
 import io.ksmt.solver.KTheory
 import io.ksmt.solver.KTheory.Array
 import io.ksmt.solver.KTheory.BV
@@ -11,6 +12,7 @@ import io.ksmt.solver.KTheory.LIA
 import io.ksmt.solver.KTheory.LRA
 import io.ksmt.solver.KTheory.NIA
 import io.ksmt.solver.KTheory.NRA
+import io.ksmt.solver.KTheory.Seq
 import io.ksmt.solver.KTheory.UF
 import io.ksmt.utils.mkConst
 import kotlin.test.Test
@@ -30,6 +32,31 @@ import kotlin.test.assertTrue
  * on its own behalf.
  */
 class OptimizeForTheoriesTest {
+
+    @Test
+    fun rejectImplicitSequenceSort() {
+        KContext().use { ctx ->
+            with(ctx) {
+                val n = mkConst("n", intSort)
+                val x = mkConst("x", intSort)
+                val value = mkSeqUnit(mkIntNum(2))
+                val bound = mkIntNum(1) lt n
+                for (s in listOf(mkSeqUnit(x), value)) {
+                    // Extracting past the end of a singleton cannot produce a singleton.
+                    val formula = mkSeqLength(mkSeqExtract(s, n, mkIntNum(1))) eq mkIntNum(1)
+                    KZ3Solver(ctx).use { solver ->
+                        solver.assert(formula)
+                        solver.assert(bound)
+                        assertEquals(KSolverStatus.UNSAT, solver.check())
+                    }
+                    KZ3Solver(ctx).use { solver ->
+                        solver.configure { optimizeForTheories(setOf(LIA)) }
+                        assertFailsWith<KSolverUnsupportedFeatureException> { solver.assert(formula) }
+                    }
+                }
+            }
+        }
+    }
 
     @Test
     fun checkAndModelWorkForEveryTheoryCombination() {
@@ -58,6 +85,48 @@ class OptimizeForTheoriesTest {
                 assertFailsWith<KSolverException> {
                     solver.configure { optimizeForTheories(setOf(BV), quantifiersAllowed = false) }
                 }
+            }
+        }
+    }
+
+    /**
+     * Under a logic without sequences Z3 treats `(Seq Int)` as an uninterpreted sort and answers
+     * SAT for unsatisfiable sequence formulas, so ksmt must reject sequences there.
+     * */
+    @Test
+    fun sequencesAreRejectedUnderLogicWithoutSequences() {
+        KContext().use { ctx ->
+            KZ3Solver(ctx).use { solver ->
+                solver.configure { optimizeForTheories(setOf(LIA), quantifiersAllowed = false) }
+
+                assertFailsWith<KSolverUnsupportedFeatureException> {
+                    solver.assertUnsatisfiableSequenceFormula(ctx)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun sequencesAreSolvedUnderDeclaredSequenceTheory() {
+        KContext().use { ctx ->
+            KZ3Solver(ctx).use { solver ->
+                solver.configure { optimizeForTheories(setOf(Seq, LIA), quantifiersAllowed = false) }
+                solver.assertUnsatisfiableSequenceFormula(ctx)
+
+                assertEquals(KSolverStatus.UNSAT, solver.check())
+            }
+        }
+    }
+
+    @Test
+    fun sequenceModelHasNoUninterpretedSortsUnderDeclaredSequenceTheory() {
+        KContext().use { ctx ->
+            KZ3Solver(ctx).use { solver ->
+                solver.configure { optimizeForTheories(setOf(Seq, LIA), quantifiersAllowed = false) }
+                with(ctx) { solver.assert(mkConst("z", mkSeqSort(intSort)).len eq mkIntNum(2)) }
+
+                assertEquals(KSolverStatus.SAT, solver.check())
+                assertEquals(emptySet(), solver.model().uninterpretedSorts)
             }
         }
     }
@@ -93,6 +162,14 @@ class OptimizeForTheoriesTest {
             t(FP, LRA), t(LIA), t(LIA, LRA), t(LRA), t(NIA), t(NIA, NRA), t(NRA), t(UF), t(UF, BV),
             t(UF, LIA), t(UF, LRA), t(UF, NIA), t(UF, NIA, NRA), t(UF, NRA),
         )
+
+        /** UNSAT: the element at offset `n` exists although `n` is past the end of `z`. */
+        private fun KZ3Solver.assertUnsatisfiableSequenceFormula(ctx: KContext) = with(ctx) {
+            val z = mkConst("z", mkSeqSort(intSort))
+            val n = intSort.mkConst("n")
+            assert(mkSeqExtract(z, n, mkIntNum(1)) eq mkSeqUnit(intSort.mkConst("i")))
+            assert(z.len lt n)
+        }
 
         private fun Set<KTheory>?.describe() =
             this?.map { it.name }?.sorted()?.joinToString(",")?.ifEmpty { "<empty>" } ?: "<null>"

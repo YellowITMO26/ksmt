@@ -141,6 +141,20 @@ import io.ksmt.expr.KPowerArithExpr
 import io.ksmt.expr.KRealNumExpr
 import io.ksmt.expr.KRealToFpExpr
 import io.ksmt.expr.KRemIntExpr
+import io.ksmt.expr.KSeqAtExpr
+import io.ksmt.expr.KSeqConcatExpr
+import io.ksmt.expr.KSeqContainsExpr
+import io.ksmt.expr.KSeqEmptyExpr
+import io.ksmt.expr.KSeqExtractExpr
+import io.ksmt.expr.KSeqIndexOfExpr
+import io.ksmt.expr.KSeqLengthExpr
+import io.ksmt.expr.KSeqNthExpr
+import io.ksmt.expr.KSeqPrefixOfExpr
+import io.ksmt.expr.KSeqReplaceAllExpr
+import io.ksmt.expr.KSeqReplaceExpr
+import io.ksmt.expr.KSeqSuffixOfExpr
+import io.ksmt.expr.KSeqUnitExpr
+import io.ksmt.expr.KSeqValue
 import io.ksmt.expr.KSubArithExpr
 import io.ksmt.expr.KToIntRealExpr
 import io.ksmt.expr.KToRealIntExpr
@@ -170,6 +184,7 @@ import io.ksmt.sort.KFpRoundingModeSort
 import io.ksmt.sort.KFpSort
 import io.ksmt.sort.KIntSort
 import io.ksmt.sort.KRealSort
+import io.ksmt.sort.KSeqSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KUninterpretedSort
 
@@ -626,6 +641,36 @@ interface KVisitor<V> : KTransformer {
 
     override fun transform(expr: KUninterpretedSortValue): KExpr<KUninterpretedSort> = visitExpr(expr, ::visit)
 
+    // sequence visitors
+    fun <E : KSort> visit(expr: KSeqEmptyExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqUnitExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqConcatExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqLengthExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqValue<E>): V = visitValue(expr)
+    fun <E : KSort> visit(expr: KSeqExtractExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqAtExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqNthExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqContainsExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqPrefixOfExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqSuffixOfExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqIndexOfExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqReplaceExpr<E>): V = visitApp(expr)
+    fun <E : KSort> visit(expr: KSeqReplaceAllExpr<E>): V = visitApp(expr)
+
+    override fun <E : KSort> transform(expr: KSeqEmptyExpr<E>): KExpr<KSeqSort<E>> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqUnitExpr<E>): KExpr<KSeqSort<E>> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqConcatExpr<E>): KExpr<KSeqSort<E>> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqLengthExpr<E>): KExpr<KIntSort> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqValue<E>): KExpr<KSeqSort<E>> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqExtractExpr<E>): KExpr<KSeqSort<E>> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqAtExpr<E>): KExpr<KSeqSort<E>> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqNthExpr<E>): KExpr<E> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqContainsExpr<E>): KExpr<KBoolSort> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqPrefixOfExpr<E>): KExpr<KBoolSort> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqSuffixOfExpr<E>): KExpr<KBoolSort> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqIndexOfExpr<E>): KExpr<KIntSort> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqReplaceExpr<E>): KExpr<KSeqSort<E>> = visitExpr(expr, ::visit)
+    override fun <E : KSort> transform(expr: KSeqReplaceAllExpr<E>): KExpr<KSeqSort<E>> = visitExpr(expr, ::visit)
 }
 
 inline fun <V, E : KExpr<*>> KVisitor<V>.visitExpr(expr: E, visitor: (E) -> V): E {
