@@ -1,31 +1,54 @@
 import io.ksmt.KContext
 import io.ksmt.solver.KSolver
 import io.ksmt.solver.KSolverConfiguration
+import io.ksmt.solver.KAdtCapability
 import io.ksmt.solver.KSolverUniversalConfigurationBuilder
+import io.ksmt.solver.bitwuzla.KBitwuzlaAdtCapability
 import io.ksmt.solver.bitwuzla.KBitwuzlaSolver
 import io.ksmt.solver.bitwuzla.KBitwuzlaSolverUniversalConfiguration
+import io.ksmt.solver.cvc5.KCvc5AdtCapability
 import io.ksmt.solver.cvc5.KCvc5Solver
 import io.ksmt.solver.cvc5.KCvc5SolverUniversalConfiguration
+import io.ksmt.solver.yices.KYicesAdtCapability
 import io.ksmt.solver.yices.KYicesSolver
 import io.ksmt.solver.yices.KYicesSolverUniversalConfiguration
+import io.ksmt.solver.z3.KZ3AdtCapability
 import io.ksmt.solver.z3.KZ3Solver
 import io.ksmt.solver.z3.KZ3SolverUniversalConfiguration
 import kotlin.io.path.Path
 import kotlin.io.path.bufferedWriter
 import kotlin.reflect.KClass
+import kotlin.reflect.KProperty0
 import kotlin.reflect.full.createType
+import kotlin.reflect.jvm.javaGetter
 
 val solvers = listOf(
-    SolverDescription("Z3", KZ3Solver::class, KZ3SolverUniversalConfiguration::class),
-    SolverDescription("Bitwuzla", KBitwuzlaSolver::class, KBitwuzlaSolverUniversalConfiguration::class),
-    SolverDescription("Yices", KYicesSolver::class, KYicesSolverUniversalConfiguration::class),
-    SolverDescription("Cvc5", KCvc5Solver::class, KCvc5SolverUniversalConfiguration::class),
+    SolverDescription(
+        "Z3", KZ3Solver::class, KZ3SolverUniversalConfiguration::class,
+        AdtHandling.NATIVE, ::KZ3AdtCapability
+    ),
+    SolverDescription(
+        "Bitwuzla", KBitwuzlaSolver::class, KBitwuzlaSolverUniversalConfiguration::class,
+        AdtHandling.REFINED, ::KBitwuzlaAdtCapability
+    ),
+    SolverDescription(
+        "Yices", KYicesSolver::class, KYicesSolverUniversalConfiguration::class,
+        AdtHandling.REFINED, ::KYicesAdtCapability
+    ),
+    SolverDescription(
+        "Cvc5", KCvc5Solver::class, KCvc5SolverUniversalConfiguration::class,
+        AdtHandling.NATIVE, ::KCvc5AdtCapability
+    ),
 )
+
+enum class AdtHandling { NATIVE, REFINED, NONE }
 
 data class SolverDescription(
     val solverType: String,
     val solverCls: KClass<out KSolver<*>>,
-    val solverUniversalConfig: KClass<out KSolverConfiguration>
+    val solverUniversalConfig: KClass<out KSolverConfiguration>,
+    val adtHandling: AdtHandling,
+    val adtCapability: KProperty0<KAdtCapability>
 )
 
 private const val SOLVER_TYPE = "SolverType"
@@ -39,8 +62,10 @@ private val kSolverConfigBuilderTypeName = "${KSolverUniversalConfigurationBuild
 
 private const val CONFIG_CONSTRUCTOR = "configConstructor"
 private const val SOLVER_CONSTRUCTOR = "solverConstructor"
+private const val ADT_CAPABILITY = "adtCapability"
 private const val CONFIG_CONSTRUCTOR_CREATOR = "createConfigConstructor"
 private const val SOLVER_CONSTRUCTOR_CREATOR = "createSolverConstructor"
+private const val ADT_CAPABILITY_LOADER = "loadAdtCapability"
 
 private fun generateHeader(packageName: String) = """
     /**
@@ -50,11 +75,14 @@ private fun generateHeader(packageName: String) = """
     
     package $packageName
 
+    import io.ksmt.adt.solver.KAdtRefinementAdapter
     import ${KContext::class.qualifiedName}
     import $SOLVER_TYPE_QUALIFIED_NAME
     import ${KSolver::class.qualifiedName}
     import ${KSolverConfiguration::class.qualifiedName}
     import ${KSolverUniversalConfigurationBuilder::class.qualifiedName}
+    import io.ksmt.solver.KAdtSolverOptions
+    import io.ksmt.solver.KAdtCapability
     import ${KClass::class.qualifiedName}
 
     typealias ConfigurationBuilder<C> = ($kSolverConfigBuilderTypeName) -> C
@@ -129,14 +157,50 @@ private fun generateSolverTypeGetter(): String = """
 """.trimMargin()
 
 private fun generateSolverInstanceCreation(prefix: String) = solvers.joinToString("\n") {
-    """$prefix${SOLVER_TYPE}.${it.solverType} -> $SOLVER_CONSTRUCTOR${it.solverType}(ctx)"""
+    val construction = "$SOLVER_CONSTRUCTOR${it.solverType}(ctx)"
+    val expression = when (it.adtHandling) {
+        AdtHandling.NATIVE -> construction
+        AdtHandling.REFINED -> "KAdtRefinementAdapter($construction, ctx, adtOptions)"
+        AdtHandling.NONE -> error("No ADT handling for ${it.solverType}")
+    }
+    """$prefix${SOLVER_TYPE}.${it.solverType} -> $expression"""
 }
 
 private fun generateSolverCreateInstance(): String = """
-    |fun $SOLVER_TYPE.createInstance(ctx: $kContextTypeName): $kSolverTypeName = when (this) {
+    |fun $SOLVER_TYPE.createInstance(
+    |    ctx: $kContextTypeName,
+    |    adtOptions: KAdtSolverOptions = KAdtSolverOptions.Default
+    |): $kSolverTypeName = when (this) {
     ${generateSolverInstanceCreation(prefix = "|    ")}
     |    $CUSTOM_SOLVER_TYPE -> error("User defined solvers should not be created with this builder")
     |}
+""".trimMargin()
+
+private fun generateAdtCapabilityLoader(): String = """
+        internal fun $ADT_CAPABILITY_LOADER(className: String, getterName: String): KAdtCapability =
+            Class.forName(className).getMethod(getterName).invoke(null) as KAdtCapability
+    """.trimIndent()
+
+private fun generateAdtCapability(solver: SolverDescription): String {
+    val getter = checkNotNull(solver.adtCapability.javaGetter) { "No ADT capability getter for solver $solver" }
+
+    return """
+        private val $ADT_CAPABILITY${solver.solverType}: KAdtCapability by lazy {
+            $ADT_CAPABILITY_LOADER("${getter.declaringClass.name}", "${getter.name}")
+        }
+    """.trimIndent()
+}
+
+private fun generateAdtCapabilityMapping(prefix: String) = solvers.joinToString("\n") {
+    """$prefix${SOLVER_TYPE}.${it.solverType} -> $ADT_CAPABILITY${it.solverType}"""
+}
+
+private fun generateAdtCapabilityGetter(): String = """
+    |val $SOLVER_TYPE.adtCapability: KAdtCapability?
+    |    get() = when (this) {
+    ${generateAdtCapabilityMapping(prefix = "|        ")}
+    |        $CUSTOM_SOLVER_TYPE -> null
+    |    }
 """.trimMargin()
 
 private fun generateConfigInstanceCreation(prefix: String) = solvers.joinToString("\n") {
@@ -164,14 +228,22 @@ fun main(args: Array<String>) {
         it.appendLine(generateConfigConstructor())
         it.newLine()
 
+        it.appendLine(generateAdtCapabilityLoader())
+        it.newLine()
+
         solvers.forEach { solver ->
             it.appendLine(generateSolverConstructor(solver))
             it.newLine()
             it.appendLine(generateConfigConstructor(solver))
             it.newLine()
+            it.appendLine(generateAdtCapability(solver))
+            it.newLine()
         }
 
         it.appendLine(generateSolverTypeGetter())
+        it.newLine()
+
+        it.appendLine(generateAdtCapabilityGetter())
         it.newLine()
 
         it.appendLine(generateSolverCreateInstance())

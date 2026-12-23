@@ -6,13 +6,11 @@ import io.ksmt.KContext
 import io.ksmt.expr.KExpr
 import io.ksmt.runner.generated.ConfigurationBuilder
 import io.ksmt.runner.generated.models.SolverConfiguration
-import io.ksmt.runner.generated.models.SolverType
 import io.ksmt.solver.KModel
 import io.ksmt.solver.KSolverConfiguration
 import io.ksmt.solver.KSolverException
 import io.ksmt.solver.KSolverStatus
 import io.ksmt.solver.async.KAsyncSolver
-import io.ksmt.solver.runner.KSolverRunnerManager.CustomSolverInfo
 import io.ksmt.sort.KBoolSort
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.atomic.AtomicBoolean
@@ -24,12 +22,11 @@ import kotlin.time.Duration
  * Manages remote solver executor and can fully restore
  * its state after failures (e.g. hard timeout) to allow incremental usage.
  * */
-class KSolverRunner<Config : KSolverConfiguration>(
+class KSolverRunner<Config : KSolverConfiguration> internal constructor(
     private val manager: KSolverRunnerManager,
     private val ctx: KContext,
     private val configurationBuilder: ConfigurationBuilder<Config>,
-    private val solverType: SolverType,
-    private val customSolverInfo: CustomSolverInfo? = null,
+    private val spec: KSolverRunnerSpec,
 ) : KAsyncSolver<Config> {
     private val isActive = AtomicBoolean(true)
     private val executorInitializationLock = Mutex()
@@ -40,6 +37,12 @@ class KSolverRunner<Config : KSolverConfiguration>(
     private val lastUnsatCore = AtomicReference<List<KExpr<KBoolSort>>?>(null)
 
     private val solverState = KSolverState()
+    private val adtSupport = KAdtRunnerSupport(ctx, spec)
+
+    private fun prepareFormulas(exprs: List<KExpr<KBoolSort>>) {
+        ctx.ensureContextMatch(exprs)
+        adtSupport.preflight(exprs)
+    }
 
     override fun close() {
         deleteSolverSync()
@@ -65,9 +68,11 @@ class KSolverRunner<Config : KSolverConfiguration>(
     ) {
         val universalConfigurator = KSolverRunnerUniversalConfigurator()
         configurationBuilder(universalConfigurator).configurator()
-        val config = SolverConfiguration(
-            params = universalConfigurator.config,
-            theories = universalConfigurator.theories
+        val config = adtSupport.prepareConfiguration(
+            SolverConfiguration(
+                params = universalConfigurator.config,
+                theories = universalConfigurator.theories
+            )
         )
 
         try {
@@ -95,8 +100,7 @@ class KSolverRunner<Config : KSolverConfiguration>(
         expr: KExpr<KBoolSort>,
         execute: (KExpr<KBoolSort>) -> Unit
     ) {
-        ctx.ensureContextMatch(expr)
-
+        prepareFormulas(listOf(expr))
         try {
             execute(expr)
         } finally {
@@ -122,8 +126,7 @@ class KSolverRunner<Config : KSolverConfiguration>(
         exprs: List<KExpr<KBoolSort>>,
         execute: (List<KExpr<KBoolSort>>) -> Unit
     ) {
-        ctx.ensureContextMatch(exprs)
-
+        prepareFormulas(exprs)
         try {
             execute(exprs)
         } finally {
@@ -149,8 +152,7 @@ class KSolverRunner<Config : KSolverConfiguration>(
         expr: KExpr<KBoolSort>,
         execute: (KExpr<KBoolSort>) -> Unit
     ) {
-        ctx.ensureContextMatch(expr)
-
+        prepareFormulas(listOf(expr))
         try {
             execute(expr)
         } finally {
@@ -176,8 +178,7 @@ class KSolverRunner<Config : KSolverConfiguration>(
         exprs: List<KExpr<KBoolSort>>,
         execute: (List<KExpr<KBoolSort>>) -> Unit
     ) {
-        ctx.ensureContextMatch(exprs)
-
+        prepareFormulas(exprs)
         try {
             execute(exprs)
         } finally {
@@ -257,8 +258,7 @@ class KSolverRunner<Config : KSolverConfiguration>(
         assumptions: List<KExpr<KBoolSort>>,
         execute: () -> KSolverStatus
     ): KSolverStatus {
-        ctx.ensureContextMatch(assumptions)
-
+        prepareFormulas(assumptions)
         return execute()
     }
 
@@ -390,13 +390,13 @@ class KSolverRunner<Config : KSolverConfiguration>(
     }
 
     private suspend fun initExecutorAsync(): KSolverRunnerExecutor = initExecutor {
-        manager.createSolverExecutorAsync(ctx, solverType, customSolverInfo).also {
+        manager.createSolverExecutorAsync(ctx, spec).also {
             solverState.applyAsync(it)
         }
     }
 
     private fun initExecutorSync(): KSolverRunnerExecutor = initExecutor {
-        manager.createSolverExecutorSync(ctx, solverType, customSolverInfo).also {
+        manager.createSolverExecutorSync(ctx, spec).also {
             solverState.applySync(it)
         }
     }

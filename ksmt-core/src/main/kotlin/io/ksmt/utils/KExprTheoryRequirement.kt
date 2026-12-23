@@ -34,6 +34,7 @@ import io.ksmt.sort.KRealSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KSortVisitor
 import io.ksmt.sort.KUninterpretedSort
+import io.ksmt.sort.sortClosure
 
 class KExprTheoryRequirement(ctx: KContext) : KNonRecursiveTransformer(ctx) {
     val usedTheories = hashSetOf<KTheory>()
@@ -44,7 +45,7 @@ class KExprTheoryRequirement(ctx: KContext) : KNonRecursiveTransformer(ctx) {
     private val sortRequirementCollector = Sort2TheoryRequirement()
 
     override fun <T : KSort> transformExpr(expr: KExpr<T>): KExpr<T> {
-        expr.sort.accept(sortRequirementCollector)
+        expr.sort.sortClosure().forEach { it.accept(sortRequirementCollector) }
         return super.transformExpr(expr)
     }
 
@@ -102,26 +103,18 @@ class KExprTheoryRequirement(ctx: KContext) : KNonRecursiveTransformer(ctx) {
 
         override fun <D : KSort, R : KSort> visit(sort: KArraySort<D, R>) {
             usedTheories += Array
-            sort.range.accept(this)
-            sort.domainSorts.forEach { it.accept(this) }
         }
 
         override fun <D0 : KSort, D1 : KSort, R : KSort> visit(sort: KArray2Sort<D0, D1, R>) {
             usedTheories += Array
-            sort.range.accept(this)
-            sort.domainSorts.forEach { it.accept(this) }
         }
 
         override fun <D0 : KSort, D1 : KSort, D2 : KSort, R : KSort> visit(sort: KArray3Sort<D0, D1, D2, R>) {
             usedTheories += Array
-            sort.range.accept(this)
-            sort.domainSorts.forEach { it.accept(this) }
         }
 
         override fun <R : KSort> visit(sort: KArrayNSort<R>) {
             usedTheories += Array
-            sort.range.accept(this)
-            sort.domainSorts.forEach { it.accept(this) }
         }
 
         override fun visit(sort: KFpRoundingModeSort) {
@@ -132,15 +125,8 @@ class KExprTheoryRequirement(ctx: KContext) : KNonRecursiveTransformer(ctx) {
             usedTheories += UF
         }
 
-        private val visitedAdtSorts = hashSetOf<KAdtSort>()
-
         override fun visit(sort: KAdtSort) {
             usedTheories += DT
-            if (!visitedAdtSorts.add(sort)) return
-            sort.args.forEach { it.accept(this) }
-            sort.definition.constructors.indices.forEach { ctorIdx ->
-                sort.fieldSorts(ctorIdx).forEach { it.accept(this) }
-            }
         }
     }
 }

@@ -105,8 +105,9 @@ open class KExprSimplifier(override val ctx: KContext) :
              *  Check all previously visited expressions and current expression are distinct.
              *  Don't check if all expressions are constants as they are trivially comparable.
              *  */
-            allDistinct = allDistinct
-                    && (allExpressionsAreConstants || visitedExprs.all { areDefinitelyDistinct(it, expr) })
+            allDistinct = allDistinct && (allExpressionsAreConstants || visitedExprs.all {
+                it === expr || areDefinitelyDistinct(it, expr)
+            })
         }
 
         if (allDistinct) return true

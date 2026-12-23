@@ -5,11 +5,14 @@
 
 package io.ksmt.runner.generated
 
+import io.ksmt.adt.solver.KAdtRefinementAdapter
 import io.ksmt.KContext
 import io.ksmt.runner.generated.models.SolverType
 import io.ksmt.solver.KSolver
 import io.ksmt.solver.KSolverConfiguration
 import io.ksmt.solver.KSolverUniversalConfigurationBuilder
+import io.ksmt.solver.KAdtSolverOptions
+import io.ksmt.solver.KAdtCapability
 import kotlin.reflect.KClass
 
 typealias ConfigurationBuilder<C> = (KSolverUniversalConfigurationBuilder) -> C
@@ -28,12 +31,19 @@ internal fun createConfigConstructor(
     return { builder: KSolverUniversalConfigurationBuilder -> ctor.newInstance(builder) as KSolverConfiguration }
 }
 
+internal fun loadAdtCapability(className: String, getterName: String): KAdtCapability =
+    Class.forName(className).getMethod(getterName).invoke(null) as KAdtCapability
+
 private val solverConstructorZ3: (KContext) -> KSolver<*> by lazy {
     createSolverConstructor("io.ksmt.solver.z3.KZ3Solver")
 }
 
 private val configConstructorZ3: (KSolverUniversalConfigurationBuilder) -> KSolverConfiguration by lazy {
     createConfigConstructor("io.ksmt.solver.z3.KZ3SolverUniversalConfiguration")
+}
+
+private val adtCapabilityZ3: KAdtCapability by lazy {
+    loadAdtCapability("io.ksmt.solver.z3.KZ3AdtCapabilityKt", "getKZ3AdtCapability")
 }
 
 private val solverConstructorBitwuzla: (KContext) -> KSolver<*> by lazy {
@@ -44,6 +54,10 @@ private val configConstructorBitwuzla: (KSolverUniversalConfigurationBuilder) ->
     createConfigConstructor("io.ksmt.solver.bitwuzla.KBitwuzlaSolverUniversalConfiguration")
 }
 
+private val adtCapabilityBitwuzla: KAdtCapability by lazy {
+    loadAdtCapability("io.ksmt.solver.bitwuzla.KBitwuzlaAdtCapabilityKt", "getKBitwuzlaAdtCapability")
+}
+
 private val solverConstructorYices: (KContext) -> KSolver<*> by lazy {
     createSolverConstructor("io.ksmt.solver.yices.KYicesSolver")
 }
@@ -52,12 +66,20 @@ private val configConstructorYices: (KSolverUniversalConfigurationBuilder) -> KS
     createConfigConstructor("io.ksmt.solver.yices.KYicesSolverUniversalConfiguration")
 }
 
+private val adtCapabilityYices: KAdtCapability by lazy {
+    loadAdtCapability("io.ksmt.solver.yices.KYicesAdtCapabilityKt", "getKYicesAdtCapability")
+}
+
 private val solverConstructorCvc5: (KContext) -> KSolver<*> by lazy {
     createSolverConstructor("io.ksmt.solver.cvc5.KCvc5Solver")
 }
 
 private val configConstructorCvc5: (KSolverUniversalConfigurationBuilder) -> KSolverConfiguration by lazy {
     createConfigConstructor("io.ksmt.solver.cvc5.KCvc5SolverUniversalConfiguration")
+}
+
+private val adtCapabilityCvc5: KAdtCapability by lazy {
+    loadAdtCapability("io.ksmt.solver.cvc5.KCvc5AdtCapabilityKt", "getKCvc5AdtCapability")
 }
 
 private val solverTypes = mapOf(
@@ -70,10 +92,22 @@ private val solverTypes = mapOf(
 val KClass<out KSolver<*>>.solverType: SolverType
     get() = solverTypes[qualifiedName] ?: SolverType.Custom
 
-fun SolverType.createInstance(ctx: KContext): KSolver<*> = when (this) {
+val SolverType.adtCapability: KAdtCapability?
+    get() = when (this) {
+        SolverType.Z3 -> adtCapabilityZ3
+        SolverType.Bitwuzla -> adtCapabilityBitwuzla
+        SolverType.Yices -> adtCapabilityYices
+        SolverType.Cvc5 -> adtCapabilityCvc5
+        SolverType.Custom -> null
+    }
+
+fun SolverType.createInstance(
+    ctx: KContext,
+    adtOptions: KAdtSolverOptions = KAdtSolverOptions.Default
+): KSolver<*> = when (this) {
     SolverType.Z3 -> solverConstructorZ3(ctx)
-    SolverType.Bitwuzla -> solverConstructorBitwuzla(ctx)
-    SolverType.Yices -> solverConstructorYices(ctx)
+    SolverType.Bitwuzla -> KAdtRefinementAdapter(solverConstructorBitwuzla(ctx), ctx, adtOptions)
+    SolverType.Yices -> KAdtRefinementAdapter(solverConstructorYices(ctx), ctx, adtOptions)
     SolverType.Cvc5 -> solverConstructorCvc5(ctx)
     SolverType.Custom -> error("User defined solvers should not be created with this builder")
 }

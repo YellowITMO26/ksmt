@@ -2,6 +2,9 @@ package io.ksmt.solver.model
 
 import io.ksmt.KContext
 import io.ksmt.decl.KDecl
+import io.ksmt.expr.KAdtSelectorApp
+import io.ksmt.expr.KAdtTesterApp
+import io.ksmt.expr.KAdtUpdateFieldApp
 import io.ksmt.expr.KArray2Lambda
 import io.ksmt.expr.KArray3Lambda
 import io.ksmt.expr.KArrayLambda
@@ -16,6 +19,9 @@ import io.ksmt.expr.KUniversalQuantifier
 import io.ksmt.expr.rewrite.KExprSubstitutor
 import io.ksmt.expr.rewrite.simplify.KExprSimplifier
 import io.ksmt.expr.rewrite.simplify.areDefinitelyDistinct
+import io.ksmt.expr.rewrite.simplify.simplifyAdtSelectorApp
+import io.ksmt.expr.rewrite.simplify.simplifyAdtTesterApp
+import io.ksmt.expr.rewrite.simplify.simplifyAdtUpdateFieldApp
 import io.ksmt.expr.rewrite.simplify.simplifyExpr
 import io.ksmt.solver.KModel
 import io.ksmt.sort.KArray2Sort
@@ -26,6 +32,7 @@ import io.ksmt.sort.KArraySortBase
 import io.ksmt.sort.KBoolSort
 import io.ksmt.sort.KSort
 import io.ksmt.sort.KUninterpretedSort
+import io.ksmt.sort.adt.KAdtSort
 import io.ksmt.utils.asExpr
 import io.ksmt.utils.sampleValue
 import io.ksmt.utils.uncheckedCast
@@ -52,6 +59,23 @@ open class KModelEvaluator(
             }
 
             evalFunction(expr.decl, args).also { rewrite(it) }
+        }
+
+    override fun <T : KSort> transform(expr: KAdtSelectorApp<T>): KExpr<T> =
+        simplifyExpr(expr, expr.args) { args ->
+            val projection = ctx.simplifyAdtSelectorApp(expr.decl, args[0].uncheckedCast())
+            if (projection !is KAdtSelectorApp<*>) return@simplifyExpr projection
+            model.interpretation(expr.decl)?.entries?.firstOrNull { it.args == args }?.value ?: projection
+        }
+
+    override fun transform(expr: KAdtTesterApp): KExpr<KBoolSort> =
+        simplifyExpr(expr, expr.args) { args ->
+            ctx.simplifyAdtTesterApp(expr.decl, args[0].uncheckedCast())
+        }
+
+    override fun <T : KSort> transform(expr: KAdtUpdateFieldApp<T>): KExpr<KAdtSort> =
+        simplifyExpr(expr, expr.args) { args ->
+            ctx.simplifyAdtUpdateFieldApp(expr.decl, args[0].uncheckedCast(), args[1].uncheckedCast())
         }
 
     override fun <D : KSort, R : KSort> transformSelect(array: KExpr<KArraySort<D, R>>, index: KExpr<D>): KExpr<R> =
