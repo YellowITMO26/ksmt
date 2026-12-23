@@ -205,7 +205,12 @@ class KCvc5ExprInternalizer(
     private val cvc5Ctx: KCvc5Context,
     private val solver: Solver
 ) : KExprInternalizerBase<Term>() {
-    private val sortInternalizer = KCvc5SortInternalizer(cvc5Ctx)
+    private val sortInternalizer = object : KCvc5SortInternalizer(cvc5Ctx) {
+        override fun <E : KSort> visit(sort: KSeqSort<E>): Sort {
+            ensureSequencesSupported()
+            return super.visit(sort)
+        }
+    }
     private val declInternalizer = KCvc5DeclInternalizer(cvc5Ctx, solver, sortInternalizer)
 
     private val tm: KCvc5TermManager = cvc5Ctx.termManager
@@ -1224,11 +1229,36 @@ class KCvc5ExprInternalizer(
         return mkTerm(boundVars, bodyWithVars)
     }
 
+    // cvc5 can abort the process on check-sat for sequences in a logic without strings.
+    // Check both declared sorts and sequence constructors that infer their sort from elements.
+    private val sequencesSupported by lazy {
+        !solver.isLogicSet || logicIncludesStrings(solver.logic)
+    }
+
+    // Distinguish S (strings) from FS (sets), including UFS (functions and strings).
+    private fun logicIncludesStrings(logic: String): Boolean =
+        when (val theories = logic.removePrefix("HO_").removePrefix("QF_").removePrefix("SEP_")) {
+            "ALL", "HORN" -> true
+            "SAT" -> false
+            else -> 'S' in theories.replace("UF", "").replace("FF", "").replace("FS", "")
+        }
+
+    private fun ensureSequencesSupported() {
+        if (!sequencesSupported) {
+            throw KSolverUnsupportedFeatureException(
+                "The configured cvc5 logic doesn't include strings, which sequences require. " +
+                    "Use a logic that includes strings, e.g. ALL (the default) or QF_SLIA."
+            )
+        }
+    }
+
     override fun <E : KSort> transform(expr: KSeqEmptyExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        ensureSequencesSupported()
         transform { mkEmptySequenceTerm(sort) }
     }
 
     override fun <E : KSort> transform(expr: KSeqUnitExpr<E>): KExpr<KSeqSort<E>> = with(expr) {
+        ensureSequencesSupported()
         transform(element) { element: Term -> tm.mkTerm(Kind.SEQ_UNIT, element) }
     }
 
@@ -1288,6 +1318,7 @@ class KCvc5ExprInternalizer(
      * Sequence value is internalized as an empty sequence, a unit or a concatenation of units.
      * */
     override fun <E : KSort> transform(expr: KSeqValue<E>): KExpr<KSeqSort<E>> = with(expr) {
+        ensureSequencesSupported()
         transformArray(elements) { elements ->
             if (elements.isEmpty()) {
                 mkEmptySequenceTerm(sort)

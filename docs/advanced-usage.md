@@ -216,8 +216,8 @@ solver.configure { optimizeForTheories(setOf(KTheory.Seq, KTheory.LIA)) }
 #### cvc5 logic
 
 cvc5 handles sequences inside its strings theory. The default logic, `ALL`, includes it, so no configuration is
-needed. If you set a logic yourself, it must include strings (for example `QF_SLIA`). Otherwise `check` throws
-`KSolverUnsupportedFeatureException` with a hint to use such a logic.
+needed. If you set a logic yourself, it must include strings (for example `QF_SLIA`). Otherwise KSMT throws
+`KSolverUnsupportedFeatureException` when you assert a sequence formula or pass one as an assumption.
 
 ```kotlin
 val xs by mkSeqSort(intSort)

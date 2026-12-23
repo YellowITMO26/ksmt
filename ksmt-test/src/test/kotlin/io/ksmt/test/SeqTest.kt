@@ -370,18 +370,19 @@ class SeqTest {
         assertEquals(listOf(mkIntNum(2) eq x.len), parsed)
     }
 
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("cvc5Solvers")
-    fun cvc5LogicWithoutStringsIsRejectedWithHint(solverName: String): Unit = with(KContext()) {
-        createCvc5Solver(solverName, this, logic = "QF_LIA").use { solver ->
+    @ParameterizedTest(name = "{0} with logic {1}")
+    @MethodSource("cvc5SolversWithoutStringLogics")
+    fun cvc5LogicWithoutStringsIsRejectedWithHint(solverName: String, logic: String): Unit = with(KContext()) {
+        createCvc5Solver(solverName, this, logic).use { solver ->
             val x = mkConst("x", mkSeqSort(intSort))
-            solver.assert(x.len eq mkIntNum(2))
-
-            val ex = assertFailsWith<KSolverUnsupportedFeatureException> { solver.check(CHECK_TIMEOUT) }
+            val ex = assertFailsWith<KSolverUnsupportedFeatureException> {
+                solver.assert(x.len eq mkIntNum(2))
+            }
             assertTrue("Use a logic that includes strings" in ex.message.orEmpty(), "No hint in: ${ex.message}")
 
             assertFailsWith<KSolverUnsupportedFeatureException> {
-                solver.checkWithAssumptions(listOf(x.len eq mkIntNum(3)), CHECK_TIMEOUT)
+                val unit = mkSeqUnitNoSimplify(mkConst("i", intSort))
+                solver.checkWithAssumptions(listOf(mkSeqLengthNoSimplify(unit) eq mkIntNum(3)), CHECK_TIMEOUT)
             }
         }
     }
@@ -778,12 +779,17 @@ class SeqTest {
         @JvmStatic
         fun cvc5Solvers(): List<String> = listOf(CVC5, CVC5_RUNNER)
 
+        @JvmStatic
+        fun cvc5SolversWithoutStringLogics(): List<Arguments> = cvc5Solvers().flatMap { solver ->
+            listOf("QF_LIA", "QF_FSLIA").map { logic -> Arguments.of(solver, logic) }
+        }
+
         /**
          * A null logic keeps the default cvc5 configuration.
          * */
         @JvmStatic
         fun cvc5SolversWithStringLogics(): List<Arguments> = cvc5Solvers().flatMap { solver ->
-            listOf(null, "ALL", "QF_SLIA").map { logic -> Arguments.of(solver, logic) }
+            listOf(null, "ALL", "QF_SLIA", "QF_UFSLIA").map { logic -> Arguments.of(solver, logic) }
         }
 
         @JvmStatic

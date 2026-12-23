@@ -9,7 +9,6 @@ import io.ksmt.solver.KModel
 import io.ksmt.solver.KSolver
 import io.ksmt.solver.KSolverException
 import io.ksmt.solver.KSolverStatus
-import io.ksmt.solver.KSolverUnsupportedFeatureException
 import io.ksmt.solver.KTheory
 import io.ksmt.solver.model.KNativeSolverModel
 import io.ksmt.sort.KBoolSort
@@ -237,21 +236,9 @@ open class KCvc5Solver(private val ctx: KContext) : KSolver<KCvc5SolverConfigura
         invalidateSolverState()
         body()
     } catch (ex: CVC5ApiException) {
-        if (ex.isStringsLogicViolation()) {
-            throw KSolverUnsupportedFeatureException(
-                "The configured cvc5 logic doesn't include strings, which sequences require. " +
-                    "Use a logic that includes strings, e.g. ALL (the default) or QF_SLIA. cvc5: ${ex.message}"
-            ).apply { initCause(ex) }
-        }
         lastReasonOfUnknown = ex.message
         KSolverStatus.UNKNOWN.also { lastCheckStatus = it }
     }
-
-    /**
-     * cvc5 reports a sequence term under a logic without strings as a logic exception on check-sat.
-     * */
-    private fun CVC5ApiException.isStringsLogicViolation(): Boolean =
-        "doesn't include THEORY_STRINGS" in message.orEmpty()
 
     private fun invalidateSolverState() {
         /**
